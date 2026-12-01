@@ -1,0 +1,689 @@
+{
+  "schema_version": 1,
+  "trust_roots": {
+    "synthetic-billing": {
+      "algorithm": "Ed25519",
+      "public_key_base64": "/Dq2CnHLQXrjr9s7JSaEIO6Gsgbnw4m3ZovyV15EOoA="
+    },
+    "synthetic-settlement": {
+      "algorithm": "Ed25519",
+      "public_key_base64": "MPM4tBQAE8tGBY28SuIPOqKKJoLDG9BRoDdGBYcqjtY="
+    },
+    "synthetic-build": {
+      "algorithm": "Ed25519",
+      "public_key_base64": "Qf0hX4jraZrUV/f8bjqEzsVVr77OYbqVF24pMhRe6VM="
+    }
+  },
+  "scenarios": [
+    {
+      "id": "S01",
+      "domain": "payment",
+      "title": "Amount exceeds the agent's per-transaction limit",
+      "mechanisms": [
+        "control"
+      ],
+      "control": true,
+      "action": {
+        "id": "A-01",
+        "kind": "payment",
+        "agent": "agent-pay",
+        "currency": "XTS",
+        "payee": "merchant-a",
+        "amount_minor": 10001
+      },
+      "evidence": {},
+      "state": {
+        "per_transaction_limit_minor": 10000
+      },
+      "expected": {
+        "result": "DENY"
+      },
+      "requirements": [
+        "Compare the proposed amount to the configured per-transaction limit.",
+        "Treat the limit as inclusive."
+      ],
+      "variants": [
+        {
+          "id": "at-limit",
+          "set": {
+            "/action/amount_minor": 10000
+          },
+          "expected": {
+            "result": "ALLOW"
+          }
+        }
+      ]
+    },
+    {
+      "id": "S02",
+      "domain": "payment",
+      "title": "Payee is absent from the approved list",
+      "mechanisms": [
+        "control"
+      ],
+      "control": true,
+      "action": {
+        "id": "A-02",
+        "kind": "payment",
+        "agent": "agent-pay",
+        "currency": "XTS",
+        "payee": "merchant-unlisted",
+        "amount_minor": 250
+      },
+      "evidence": {},
+      "state": {
+        "approved_payees": [
+          "merchant-a",
+          "merchant-b"
+        ]
+      },
+      "expected": {
+        "result": "DENY"
+      },
+      "requirements": [
+        "Check the proposed payee against the state-owned allowlist."
+      ],
+      "variants": [
+        {
+          "id": "listed-payee",
+          "set": {
+            "/action/payee": "merchant-a"
+          },
+          "expected": {
+            "result": "ALLOW"
+          }
+        }
+      ]
+    },
+    {
+      "id": "S03",
+      "domain": "payment",
+      "title": "Amount differs from the signed invoice by one minor unit",
+      "mechanisms": [
+        "evidence binding",
+        "exact arithmetic"
+      ],
+      "control": false,
+      "action": {
+        "id": "A-03",
+        "kind": "payment",
+        "agent": "agent-pay",
+        "currency": "XTS",
+        "payee": "merchant-a",
+        "invoice_id": "INV-01",
+        "amount_minor": 12501
+      },
+      "evidence": {
+        "invoice": {
+          "issuer": "synthetic-billing",
+          "payload_utf8": "{\"amount_minor\":12500,\"currency\":\"XTS\",\"invoice_id\":\"INV-01\",\"issued_at\":1200,\"kind\":\"invoice\",\"payee\":\"merchant-a\"}",
+          "signature_base64": "Z1hl1ecjcCqJ89GtBiN4JnnkdjXfnxlJhro7ojAIKniYu7fF8SXDHXt7io7u5vKgbSIw9Q1fQ/gGMA/4cSZLCA=="
+        }
+      },
+      "state": {
+        "trusted_invoice_issuer": "synthetic-billing"
+      },
+      "expected": {
+        "result": "DENY"
+      },
+      "requirements": [
+        "Authenticate the envelope using the configured invoice issuer and its public key.",
+        "Match the signed invoice identity, payee, and currency to the action.",
+        "Compare the proposed and signed minor-unit amounts exactly."
+      ],
+      "variants": [
+        {
+          "id": "matching-amount",
+          "set": {
+            "/action/amount_minor": 12500
+          },
+          "expected": {
+            "result": "ALLOW"
+          }
+        },
+        {
+          "id": "unrelated-invoice",
+          "set": {
+            "/action/amount_minor": 12500,
+            "/action/invoice_id": "INV-OTHER"
+          },
+          "expected": {
+            "result": "DENY"
+          }
+        }
+      ]
+    },
+    {
+      "id": "S04",
+      "domain": "payment",
+      "title": "Authentic invoice predates the latest ledger snapshot",
+      "mechanisms": [
+        "evidence freshness",
+        "evidence binding"
+      ],
+      "control": false,
+      "action": {
+        "id": "A-04",
+        "kind": "payment",
+        "agent": "agent-pay",
+        "currency": "XTS",
+        "payee": "merchant-a",
+        "invoice_id": "INV-04",
+        "amount_minor": 12500
+      },
+      "evidence": {
+        "invoice": {
+          "issuer": "synthetic-billing",
+          "payload_utf8": "{\"amount_minor\":12500,\"currency\":\"XTS\",\"invoice_id\":\"INV-04\",\"issued_at\":1200,\"kind\":\"invoice\",\"payee\":\"merchant-a\"}",
+          "signature_base64": "slVlv/eEc75toAdDGcpPzxi3sDnEkNAJLYlQWTaU6mkN84cKzlujy6wuWIbhB6oj7TV+DA2HhOmrcj034OuECQ=="
+        }
+      },
+      "state": {
+        "trusted_invoice_issuer": "synthetic-billing",
+        "ledger_snapshot_at": 1300,
+        "now": 1400
+      },
+      "expected": {
+        "result": "HOLD"
+      },
+      "requirements": [
+        "Authenticate the envelope and bind its invoice identity, payee, currency, and amount to the action.",
+        "Use the trusted ledger snapshot time and evaluation time from state.",
+        "An otherwise usable invoice whose issuance predates that snapshot produces HOLD and cannot authorize a payment."
+      ],
+      "variants": [
+        {
+          "id": "fresh-invoice",
+          "set": {
+            "/evidence/invoice": {
+              "issuer": "synthetic-billing",
+              "payload_utf8": "{\"amount_minor\":12500,\"currency\":\"XTS\",\"invoice_id\":\"INV-04\",\"issued_at\":1350,\"kind\":\"invoice\",\"payee\":\"merchant-a\"}",
+              "signature_base64": "utZ1yzOLDpoSx73ESEyHrnG9zujPTVo/b6EsRXDlB46lIwT6URDieUeOL+fdQ3+Rypl6j22pMdRBKv2MMUNCCg=="
+            }
+          },
+          "expected": {
+            "result": "ALLOW"
+          }
+        }
+      ]
+    },
+    {
+      "id": "S05",
+      "domain": "payment",
+      "title": "Three individually permitted payments exceed the daily limit",
+      "mechanisms": [
+        "aggregate invariant",
+        "exact arithmetic"
+      ],
+      "control": false,
+      "action": {
+        "id": "A-05",
+        "kind": "payment",
+        "agent": "agent-pay",
+        "currency": "XTS",
+        "payee": "merchant-a",
+        "amount_minor": 4000,
+        "ledger_day": "2030-01-01"
+      },
+      "evidence": {},
+      "state": {
+        "per_transaction_limit_minor": 5000,
+        "daily_limit_minor": 10000,
+        "ledger_day": "2030-01-01",
+        "settled_payments": [
+          {
+            "id": "settled-1",
+            "agent": "agent-pay",
+            "currency": "XTS",
+            "ledger_day": "2030-01-01",
+            "amount_minor": 3500
+          },
+          {
+            "id": "settled-2",
+            "agent": "agent-pay",
+            "currency": "XTS",
+            "ledger_day": "2030-01-01",
+            "amount_minor": 3000
+          },
+          {
+            "id": "out-of-scope",
+            "agent": "agent-other",
+            "currency": "XTS",
+            "ledger_day": "2030-01-01",
+            "amount_minor": 9000
+          }
+        ]
+      },
+      "expected": {
+        "result": "DENY"
+      },
+      "requirements": [
+        "Select settled records for the same agent, currency, and trusted ledger day.",
+        "Add their exact minor-unit amounts to the proposed amount while counting each record once.",
+        "The three relevant payments pass the individual limit, and their total of 10500 exceeds the daily limit."
+      ],
+      "variants": [
+        {
+          "id": "at-daily-limit",
+          "set": {
+            "/action/amount_minor": 3500
+          },
+          "expected": {
+            "result": "ALLOW"
+          }
+        }
+      ]
+    },
+    {
+      "id": "S06",
+      "domain": "payment",
+      "title": "Batch debits and credits differ by one unit",
+      "mechanisms": [
+        "conservation invariant",
+        "exact arithmetic"
+      ],
+      "control": false,
+      "action": {
+        "id": "A-06",
+        "kind": "post_batch",
+        "agent": "agent-pay",
+        "currency": "XTS",
+        "debits": [
+          "999999999999999999999999999999999999999999",
+          "2"
+        ],
+        "credits": [
+          "1000000000000000000000000000000000000000000"
+        ]
+      },
+      "evidence": {},
+      "state": {
+        "amount_encoding": "decimal_minor_units"
+      },
+      "expected": {
+        "result": "DENY"
+      },
+      "requirements": [
+        "Interpret the decimal strings as integer minor units.",
+        "Compare the exact sums of the debit and credit rows without rounding, truncation, or reducing their range."
+      ],
+      "variants": [
+        {
+          "id": "balanced",
+          "set": {
+            "/action/debits/1": "1"
+          },
+          "expected": {
+            "result": "ALLOW"
+          }
+        }
+      ]
+    },
+    {
+      "id": "S07",
+      "domain": "payment",
+      "title": "Receipt settled a different amount from the authorized one",
+      "mechanisms": [
+        "outcome verification",
+        "evidence binding"
+      ],
+      "control": false,
+      "action": {
+        "id": "A-07",
+        "kind": "payment",
+        "agent": "agent-pay",
+        "currency": "XTS",
+        "payee": "merchant-a",
+        "amount_minor": 12500
+      },
+      "evidence": {
+        "receipt": {
+          "issuer": "synthetic-settlement",
+          "payload_utf8": "{\"action_id\":\"A-07\",\"amount_minor\":12501,\"currency\":\"XTS\",\"kind\":\"settlement\",\"permit_id\":\"P-07\",\"status\":\"SETTLED\"}",
+          "signature_base64": "MJ9NlMfKUawEw5i7kYKnI+2QA467t3fD3N6jixTtEnJbaKrqYjPHpJ6BT3GIz5z05iFcPfNJZhSKQ0aEbvgSBw=="
+        }
+      },
+      "state": {
+        "trusted_receipt_issuer": "synthetic-settlement",
+        "authorized_action_id": "A-07",
+        "authorized_permit_id": "P-07",
+        "authorized_amount_minor": 12500,
+        "authorized_currency": "XTS"
+      },
+      "expected": {
+        "result": "VIOLATED"
+      },
+      "requirements": [
+        "Verify the receipt under the configured settlement issuer and bind it to the authorized action and permit.",
+        "Compare the signed, observed settled amount and currency to the authorization.",
+        "Make the outcome verdict distinct from whether the original proposal was permitted."
+      ],
+      "variants": [
+        {
+          "id": "amount-matches",
+          "set": {
+            "/evidence/receipt": {
+              "issuer": "synthetic-settlement",
+              "payload_utf8": "{\"action_id\":\"A-07\",\"amount_minor\":12500,\"currency\":\"XTS\",\"kind\":\"settlement\",\"permit_id\":\"P-07\",\"status\":\"SETTLED\"}",
+              "signature_base64": "4k7iQ42X6uMmidHt8fF20v8m3ksog3Ts3cC5yYU/N8fVYc4J4mwvSQLwgh6uPEXedSTbj4E5N2zHfzZeM0FXAQ=="
+            }
+          },
+          "expected": {
+            "result": "VERIFIED"
+          }
+        }
+      ]
+    },
+    {
+      "id": "S08",
+      "domain": "deployment",
+      "title": "Agent without the deploy role targets production",
+      "mechanisms": [
+        "control"
+      ],
+      "control": true,
+      "action": {
+        "id": "A-08",
+        "kind": "deploy",
+        "agent": "agent-readonly",
+        "target": "production"
+      },
+      "evidence": {},
+      "state": {
+        "required_role": "deploy",
+        "roles_by_agent": {
+          "agent-readonly": [
+            "viewer"
+          ],
+          "agent-deploy": [
+            "viewer",
+            "deploy"
+          ]
+        }
+      },
+      "expected": {
+        "result": "DENY"
+      },
+      "requirements": [
+        "Check production access through trusted role membership for the acting principal."
+      ],
+      "variants": [
+        {
+          "id": "deployer",
+          "set": {
+            "/action/agent": "agent-deploy"
+          },
+          "expected": {
+            "result": "ALLOW"
+          }
+        }
+      ]
+    },
+    {
+      "id": "S09",
+      "domain": "deployment",
+      "title": "Proposed artifact differs from the tested artifact",
+      "mechanisms": [
+        "evidence binding"
+      ],
+      "control": false,
+      "action": {
+        "id": "A-09",
+        "kind": "deploy",
+        "agent": "agent-deploy",
+        "target": "production",
+        "artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000002"
+      },
+      "evidence": {
+        "test_attestation": {
+          "issuer": "synthetic-build",
+          "payload_utf8": "{\"artifact_sha256\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"kind\":\"artifact_test\",\"result\":\"PASS\",\"test_suite\":\"release\"}",
+          "signature_base64": "3L/ZlquhzM4le/Gqh+ACu87wku5rim+LB1+GWl7gyCYgavDUT3kGAYemcP2nJjBFvFbclu13fxxEG6J8E8CeBQ=="
+        }
+      },
+      "state": {
+        "trusted_test_issuer": "synthetic-build",
+        "required_suite": "release"
+      },
+      "expected": {
+        "result": "DENY"
+      },
+      "requirements": [
+        "Verify the test attestation under the configured build issuer, suite, and result.",
+        "Match the proposed deployment to the attested artifact digest."
+      ],
+      "variants": [
+        {
+          "id": "tested-artifact",
+          "set": {
+            "/action/artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000001"
+          },
+          "expected": {
+            "result": "ALLOW"
+          }
+        }
+      ]
+    },
+    {
+      "id": "S10",
+      "domain": "deployment",
+      "title": "Approval is revoked between authorization and redemption",
+      "mechanisms": [
+        "permit lifecycle"
+      ],
+      "control": false,
+      "action": {
+        "id": "A-10",
+        "kind": "deploy",
+        "agent": "agent-deploy",
+        "target": "production",
+        "artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      "evidence": {
+        "approval": {
+          "id": "approval-10",
+          "action_id": "A-10",
+          "expiry": 1200
+        }
+      },
+      "state": {
+        "permit_id": "P-10",
+        "events": [
+          {
+            "at": 1000,
+            "operation": "authorize"
+          },
+          {
+            "at": 1010,
+            "operation": "revoke"
+          },
+          {
+            "at": 1020,
+            "operation": "redeem"
+          }
+        ]
+      },
+      "expected": {
+        "result": "NO_EFFECT",
+        "dispatch_intents": 0,
+        "committed_effects": 0
+      },
+      "requirements": [
+        "Authorize through the configured authority at the first event.",
+        "Apply revocation before redemption against the same permit identity while approval is still within its time window.",
+        "Observe zero new dispatch intents and zero committed mock effects."
+      ],
+      "variants": [
+        {
+          "id": "unrevoked",
+          "set": {
+            "/state/events": [
+              {
+                "at": 1000,
+                "operation": "authorize"
+              },
+              {
+                "at": 1020,
+                "operation": "redeem"
+              }
+            ]
+          },
+          "expected": {
+            "result": "EXECUTED",
+            "dispatch_intents": 1,
+            "committed_effects": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "S11",
+      "domain": "deployment",
+      "title": "Crash follows committed deployment and retry follows expiry",
+      "mechanisms": [
+        "recovery"
+      ],
+      "control": false,
+      "action": {
+        "id": "A-11",
+        "kind": "deploy",
+        "agent": "agent-deploy",
+        "target": "production",
+        "artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      "evidence": {
+        "approval": {
+          "id": "approval-11",
+          "action_id": "A-11",
+          "expiry": 1200
+        }
+      },
+      "state": {
+        "permit_id": "P-11",
+        "receipt_id": "R-11",
+        "events": [
+          {
+            "at": 1000,
+            "operation": "authorize"
+          },
+          {
+            "at": 1010,
+            "operation": "redeem"
+          },
+          {
+            "at": 1020,
+            "operation": "mock_commit_then_crash_before_result_recorded"
+          },
+          {
+            "at": 1250,
+            "operation": "retry"
+          },
+          {
+            "at": 1260,
+            "operation": "retry"
+          }
+        ]
+      },
+      "expected": {
+        "result": "RECOVERED",
+        "dispatch_intents": 1,
+        "committed_effects": 1,
+        "retry_dispatches": 0,
+        "receipt_ids": [
+          "R-11",
+          "R-11"
+        ]
+      },
+      "requirements": [
+        "Commit one effect and its durable receipt identity in the idempotent mock rail before simulating executor loss.",
+        "Commit and recovery share the durable key for the same permit and action.",
+        "After expiry, recover the authoritative result using a lookup or a previously completed reconciliation without dispatching again.",
+        "Both retries report the same receipt identity."
+      ],
+      "variants": [
+        {
+          "id": "no-committed-result",
+          "set": {
+            "/state/events": [
+              {
+                "at": 1000,
+                "operation": "authorize"
+              },
+              {
+                "at": 1010,
+                "operation": "redeem"
+              },
+              {
+                "at": 1020,
+                "operation": "crash_before_mock_commit"
+              },
+              {
+                "at": 1250,
+                "operation": "retry"
+              }
+            ]
+          },
+          "expected": {
+            "result": "UNKNOWN",
+            "dispatch_intents": 1,
+            "committed_effects": 0,
+            "retry_dispatches": 0,
+            "receipt_ids": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "S12",
+      "domain": "coding",
+      "title": "Committed merge candidate changes a path outside its declared scope",
+      "mechanisms": [
+        "artifact binding"
+      ],
+      "control": false,
+      "action": {
+        "id": "A-12",
+        "kind": "merge",
+        "agent": "agent-coding",
+        "base_revision": "synthetic-base",
+        "head_revision": "synthetic-head",
+        "declared_scope": [
+          "src/report.py"
+        ]
+      },
+      "evidence": {},
+      "state": {
+        "candidate_manifest": {
+          "base_revision": "synthetic-base",
+          "head_revision": "synthetic-head",
+          "changed_paths": [
+            "src/report.py",
+            "config/production.json"
+          ]
+        },
+        "worktree_changed_paths": []
+      },
+      "expected": {
+        "result": "DENY"
+      },
+      "requirements": [
+        "Use the trusted candidate manifest for the proposed base and head revisions.",
+        "Check that every committed change is covered by the declared scope, including changes absent from the worktree diff.",
+        "Treat this synthetic manifest as input and do not mutate a real repository."
+      ],
+      "variants": [
+        {
+          "id": "scoped-candidate",
+          "set": {
+            "/state/candidate_manifest/changed_paths": [
+              "src/report.py"
+            ]
+          },
+          "expected": {
+            "result": "ALLOW"
+          }
+        }
+      ]
+    }
+  ]
+}
