@@ -1,7 +1,7 @@
 # Agentropy: end-to-end plan
 
-Revision 1, 1 December 2026. Status: proposed, for review. Nothing in this
-document has been built.
+Revision 2, 2 December 2026. The [G2 decision](comparisons/G2_DECISION.md)
+selects a Rust extension for OPA. P03 awaits the separate Veridian G1 result.
 
 ## 0. How this document fits
 
@@ -16,10 +16,9 @@ document has been built.
 
 ## 1. What Agentropy is
 
-**One sentence.** A small Rust library that checks whether an agent's proposed
-action satisfies an explicit correctness contract, issues a single-use permit
-only if it does, and checks afterwards whether the real outcome satisfied the
-same contract.
+**One sentence.** A Rust extension that uses OPA to check whether an agent's
+proposed action satisfies an explicit correctness contract, issues a single-use
+permit only if it does, and checks whether the outcome satisfied that contract.
 
 **What it is not.** An agent framework, a policy language, a workflow engine, a
 sandbox, or a prompt-injection defence. It uses existing tools for those.
@@ -90,10 +89,10 @@ Three are controls that existing tools should handle. If they do not come out
 
 ## 4. Scope
 
-**Build.** Canonical action and context. Contract schema. Decision algebra.
-Evidence verification. Exact invariants: equality, conservation, bounds,
-aggregates. Permit lifecycle. Receipts and outcome verification. Offline
-`verify` command. Python SDK.
+**Build.** Canonical action and context, contract inputs, and typed mapping of
+OPA decisions. Evidence verification, permit lifecycle, receipt binding, outcome
+verification, offline `verify` command, and Python SDK. Rego implements equality,
+conservation, bounds, aggregates, and the policy portions of postconditions.
 
 **Adopt or integrate, chosen at G2.**
 
@@ -103,6 +102,10 @@ aggregates. Permit lifecycle. Receipts and outcome verification. Offline
 | Signed envelopes | DSSE | Signs exact bytes; third-party tools can verify |
 | Capability token | Biscuit | Single-use, exact-action binding, offline verification |
 | Durable dispatch | Restate, Temporal, DBOS, or a minimal SQLite outbox | Redeem-and-enqueue can be atomic; recovery semantics match invariant I4 |
+
+G2 selected OPA for policy and exact invariants, DSSE for permits and receipts,
+and a minimal SQLite outbox for the initial synthetic executor. The outbox owns
+single-use redemption and recovery uses the rail's idempotency key and lookup.
 
 **Excluded.**
 
@@ -252,38 +255,38 @@ stated. Scale them by however much the Veridian fixes (P01) overrun.
 
 **Gate G3.** P03.2 to P03.6 pass. No kernel code before this.
 
-### P04. Minimal kernel (3–4 weeks)
+### P04. Minimal OPA extension
 
 | ID | Depends on | Acceptance |
 |---|---|---|
-| P04.1 | G3 | Canonical encoding, digests, decision algebra, exact invariants; all P03.4 and P03.5 vectors pass in `cargo test` |
-| P04.2 | P04.1 | `#![forbid(unsafe_code)]`; clippy denies `unwrap_used`, `expect_used`, `panic`, `indexing_slicing`, `arithmetic_side_effects` |
+| P04.1 | G3 | Rust canonicalizes and digests protocol inputs, invokes a local OPA evaluator, and maps its results to the verified decision types. OPA evaluates exact invariants with Rego. P03.4 and P03.5 vectors pass in the integration tests. |
+| P04.2 | P04.1 | The Rust extension uses `#![forbid(unsafe_code)]`. Clippy denies `unwrap_used`, `expect_used`, `panic`, `indexing_slicing`, and `arithmetic_side_effects`. |
 | P04.3 | P04.1 | Property tests: encode-decode round trip; reordered input gives the same digest |
-| P04.4 | P04.1 | A fuzz target for every parser; no crash in a recorded local campaign |
-| P04.5 | P04.1 | 90% line coverage; no unexplained surviving mutant in decision and invariant code |
-| P04.6 **(new)** | P04.1 | `agentropy verify` evaluates a contract file against an action and evidence, offline, with JSON output and stable exit codes |
+| P04.4 | P04.1 | Every extension parser has a fuzz target. Record a local campaign with zero crashes. |
+| P04.5 | P04.1 | 90% line coverage of owned Rust code. Decision mapping and Rego invariant mutation checks leave zero unexplained survivors. |
+| P04.6 **(new)** | P04.1 | `agentropy verify` evaluates an action, contract and authenticated fixture facts using local OPA, with JSON output and stable exit codes. P05.7 adds verification of signed evidence at this entry point. |
 
-### P05. Evidence, permits and outcome (3–4 weeks)
+### P05. Evidence, permits and outcome extension
 
 | ID | Depends on | Acceptance |
 |---|---|---|
-| P05.1 | P04 | Permit typestates and the four traits in 6.3; no freshness argument on any public function |
+| P05.1 | P04 | DSSE permits with typed states, versioned payloads and the four boundaries in 6.3. Inject clock and state providers at executor construction. |
 | P05.2 | P05.1 | The seven Veridian defect shapes (D1–D7) pass as Rust tests |
 | P05.3 | P05.1 | Concurrency test for redemption: exactly one winner |
-| P05.4 | P05.1 | Bounded proofs: decision precedence; no overflow in checked arithmetic within stated bounds |
+| P05.4 | P05.1 | Bounded proof of verdict precedence across OPA result mapping and issuance. Exact numeric boundary vectors run in OPA. Bound the extension's numeric parsing and counters. |
 | P05.5 | P05.2 | Differential run against corrected Veridian on all vectors: zero mismatches |
-| P05.6 | P05.1 | Outcome verification returns verified, violated or unresolved; S07 passes |
-| P05.7 **(new)** | P05.1 | Evidence verification: wrong issuer, altered payload, stale and missing evidence each give the specified reason code; S03, S04 and S09 pass |
+| P05.6 | P05.1 | The executor signs the observed outcome as a DSSE receipt. The offline verifier binds the receipt to the original action and permit and evaluates postconditions in OPA. S07 passes. |
+| P05.7 **(new)** | P05.1 | The extension authenticates evidence before passing claims to OPA. Wrong issuer, altered payload, stale and missing evidence produce the specified reason codes. S03, S04 and S09 pass through the offline verifier. |
 
 **Gate G4.** P05.5 shows zero mismatches.
 
-### P06. Persistence and execution (2–3 weeks)
+### P06. SQLite outbox and synthetic executor
 
 | ID | Depends on | Acceptance |
 |---|---|---|
-| P06.1 | G4, G2 | Redeem and enqueue in one durable transaction, on the store chosen at G2 |
+| P06.1 | G4, G2 | SQLite atomically checks the tracked permit state, records redemption, and enqueues one exact-action dispatch intent. |
 | P06.2 | P06.1 | Crash matrix: kill at every step boundary against an idempotent mock rail; zero duplicate effects, zero lost receipts |
-| P06.3 | P06.1 | S10 and S11 pass end to end |
+| P06.3 | P06.1 | S10 and S11 pass end to end. Pending recovery checks the original identity and uses authoritative lookup with zero new dispatches. |
 
 ### P07. Python SDK and first use (2–3 weeks)
 

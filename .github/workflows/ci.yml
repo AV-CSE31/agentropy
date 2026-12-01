@@ -19,3 +19,6 @@ jobs:
           persist-credentials: false
       - name: Check Cargo workspace
         run: cargo metadata --locked --no-deps --format-version 1
+      - name: Validate preregistered scenarios
+        shell: pwsh
+        run: ./scripts/check-preregistration.ps1

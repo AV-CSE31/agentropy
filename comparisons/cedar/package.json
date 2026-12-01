@@ -1,0 +1,6 @@
+{
+  "name": "agentropy-cedar-comparison",
+  "private": true,
+  "scripts": { "test": "node --disable-warning=ExperimentalWarning run.cjs" },
+  "dependencies": { "@cedar-policy/cedar-wasm": "4.15.0" }
+}

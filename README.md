@@ -1,13 +1,20 @@
 # Agentropy
 
-Agentropy is a planned Rust library for checking an agent action against a correctness contract, issuing a single-use permit, and verifying the observed outcome. This workspace is at the repository setup stage. The [project plan](AGENTROPY_PLAN.md) describes the proposed architecture and acceptance checks.
+Agentropy is a planned Rust extension for OPA that binds signed evidence to proposed actions, issues single-use permits, and verifies observed outcomes. The [project plan](AGENTROPY_PLAN.md) describes the architecture and acceptance checks. The project uses the [Apache-2.0 license](LICENSE).
 
-## Local check
+## Preregistration
 
-Run this from the repository root with Cargo installed. The same command is configured in CI on Linux and Windows.
+The [scenario fixtures and decision rule](scenarios/README.md) define the build-or-adopt comparison across payments, deployments, and coding. The scenarios include three authorization controls and specify the expected decisions and effects before any tool is evaluated.
+
+The [G2 decision](comparisons/G2_DECISION.md) selects the extension based on the completed policy, signing, and durability comparisons. P03 begins once the separate Veridian regression suite clears G1.
+
+## Local checks
+
+Run these from the repository root with Cargo and PowerShell 7 installed. Both checks are configured in CI on Linux and Windows.
 
 ```console
 cargo metadata --locked --no-deps --format-version 1
+pwsh -NoProfile -File scripts/check-preregistration.ps1
 ```
 
 ## Project gates
