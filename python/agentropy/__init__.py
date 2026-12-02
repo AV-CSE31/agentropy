@@ -107,6 +107,38 @@ class Agentropy:
             },
         )
 
+    def gate_call(
+        self, *, config: PathLike, tool: str, principal: str, args: Object
+    ) -> dict[str, Any]:
+        """Check a proposed tool call and, if every required check passes, run it once.
+
+        The result's status is DENIED, HELD, VERIFIED, VIOLATED, or UNKNOWN.
+        """
+        return self._call(
+            "gate", {"tool": tool, "principal": principal, "args": args}, config=config
+        )
+
+    def gate_approve(
+        self, *, config: PathLike, tool: str, key: str, approver: str
+    ) -> dict[str, Any]:
+        """Approve the request the gate is holding for a key."""
+        return self._call(
+            "gate-approve", {"tool": tool, "key": key, "approver": approver}, config=config
+        )
+
+    def gate_release(self, *, config: PathLike, tool: str, key: str) -> dict[str, Any]:
+        """Free a key stuck in UNKNOWN after establishing that its effect did not happen."""
+        return self._call("gate-release", {"tool": tool, "key": key}, config=config)
+
+    def gate_verify(
+        self, *, receipt: Object, receipt_keys: Object, tool: str, args: Object
+    ) -> dict[str, Any]:
+        """Authenticate an action receipt offline and return its signed record."""
+        return self._call(
+            "gate-verify",
+            {"receipt": receipt, "receipt_keys": receipt_keys, "tool": tool, "args": args},
+        )
+
     def _call(
         self, command: str, request: Object, *, config: PathLike | None = None
     ) -> dict[str, Any]:

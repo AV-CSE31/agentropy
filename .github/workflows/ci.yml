@@ -24,7 +24,7 @@ jobs:
         run: cargo test --locked
       - name: Lint Rust targets
         run: cargo clippy --locked --all-targets -- -D warnings
-      - name: Run the invoice example with the Python SDK
+      - name: Run the permit and gate examples with the Python SDK
         shell: pwsh
         run: |
           cargo build --locked --bin agentropy
@@ -33,4 +33,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $binary = if ($IsWindows) { 'target/debug/agentropy.exe' } else { 'target/debug/agentropy' }
           python examples/invoice_payment.py --binary $binary
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python examples/gate/run.py --binary $binary
           exit $LASTEXITCODE
+
+  model:
+    name: Permit model
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the permit model and its three mutations with TLC 1.7.4
+        run: |
+          curl --fail --silent --show-error --location \
+            --output "$RUNNER_TEMP/tla2tools.jar" \
+            https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+          echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  $RUNNER_TEMP/tla2tools.jar" | sha256sum --check
+          python3 model/check_model.py --tlc "$RUNNER_TEMP/tla2tools.jar"
