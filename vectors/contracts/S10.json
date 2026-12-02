@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "id": "deployment-revocation",
+  "evidence": [
+    {
+      "name": "approval",
+      "issuer": "synthetic-deploy-approval",
+      "max_age_seconds": 300
+    }
+  ],
+  "preconditions": [
+    {
+      "id": "approval-action",
+      "op": "equal",
+      "left": {
+        "source": "action",
+        "path": [
+          "id"
+        ]
+      },
+      "right": {
+        "source": "evidence",
+        "path": [
+          "approval",
+          "claims",
+          "action_id"
+        ]
+      }
+    },
+    {
+      "id": "bind-artifact_sha256",
+      "op": "equal",
+      "left": {
+        "source": "action",
+        "path": [
+          "params",
+          "artifact_sha256"
+        ]
+      },
+      "right": {
+        "source": "evidence",
+        "path": [
+          "approval",
+          "claims",
+          "artifact_sha256"
+        ]
+      }
+    },
+    {
+      "id": "bind-target",
+      "op": "equal",
+      "left": {
+        "source": "action",
+        "path": [
+          "params",
+          "target"
+        ]
+      },
+      "right": {
+        "source": "evidence",
+        "path": [
+          "approval",
+          "claims",
+          "target"
+        ]
+      }
+    }
+  ],
+  "postconditions": [
+    {
+      "id": "deployment-status",
+      "op": "equal",
+      "left": {
+        "source": "outcome",
+        "path": [
+          "status"
+        ]
+      },
+      "right": {
+        "literal": "DEPLOYED"
+      }
+    },
+    {
+      "id": "deployed-artifact",
+      "op": "equal",
+      "left": {
+        "source": "outcome",
+        "path": [
+          "artifact_sha256"
+        ]
+      },
+      "right": {
+        "source": "action",
+        "path": [
+          "params",
+          "artifact_sha256"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,155 @@
+{
+  "version": 1,
+  "id": "signed-invoice-binding",
+  "evidence": [
+    {
+      "name": "invoice",
+      "issuer": "synthetic-billing",
+      "max_age_seconds": 300
+    }
+  ],
+  "preconditions": [
+    {
+      "id": "bind-invoice_id",
+      "op": "equal",
+      "left": {
+        "source": "action",
+        "path": [
+          "params",
+          "invoice_id"
+        ]
+      },
+      "right": {
+        "source": "evidence",
+        "path": [
+          "invoice",
+          "claims",
+          "invoice_id"
+        ]
+      }
+    },
+    {
+      "id": "bind-payee",
+      "op": "equal",
+      "left": {
+        "source": "action",
+        "path": [
+          "params",
+          "payee"
+        ]
+      },
+      "right": {
+        "source": "evidence",
+        "path": [
+          "invoice",
+          "claims",
+          "payee"
+        ]
+      }
+    },
+    {
+      "id": "bind-currency",
+      "op": "equal",
+      "left": {
+        "source": "action",
+        "path": [
+          "params",
+          "currency"
+        ]
+      },
+      "right": {
+        "source": "evidence",
+        "path": [
+          "invoice",
+          "claims",
+          "currency"
+        ]
+      }
+    },
+    {
+      "id": "bind-amount_minor",
+      "op": "equal",
+      "left": {
+        "source": "action",
+        "path": [
+          "params",
+          "amount_minor"
+        ]
+      },
+      "right": {
+        "source": "evidence",
+        "path": [
+          "invoice",
+          "claims",
+          "amount_minor"
+        ]
+      }
+    }
+  ],
+  "postconditions": [
+    {
+      "id": "settled-status",
+      "op": "equal",
+      "left": {
+        "source": "outcome",
+        "path": [
+          "status"
+        ]
+      },
+      "right": {
+        "literal": "SETTLED"
+      }
+    },
+    {
+      "id": "settled-amount",
+      "op": "equal",
+      "left": {
+        "source": "outcome",
+        "path": [
+          "amount_minor"
+        ]
+      },
+      "right": {
+        "source": "action",
+        "path": [
+          "params",
+          "amount_minor"
+        ]
+      }
+    },
+    {
+      "id": "settled-currency",
+      "op": "equal",
+      "left": {
+        "source": "outcome",
+        "path": [
+          "currency"
+        ]
+      },
+      "right": {
+        "source": "action",
+        "path": [
+          "params",
+          "currency"
+        ]
+      }
+    },
+    {
+      "id": "settled-payee",
+      "op": "equal",
+      "left": {
+        "source": "outcome",
+        "path": [
+          "payee"
+        ]
+      },
+      "right": {
+        "source": "action",
+        "path": [
+          "params",
+          "payee"
+        ]
+      }
+    }
+  ]
+}

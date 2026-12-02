@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "id": "tested-artifact",
+  "evidence": [
+    {
+      "name": "test_attestation",
+      "issuer": "synthetic-build",
+      "max_age_seconds": 300
+    }
+  ],
+  "preconditions": [
+    {
+      "id": "bind-artifact_sha256",
+      "op": "equal",
+      "left": {
+        "source": "action",
+        "path": [
+          "params",
+          "artifact_sha256"
+        ]
+      },
+      "right": {
+        "source": "evidence",
+        "path": [
+          "test_attestation",
+          "claims",
+          "artifact_sha256"
+        ]
+      }
+    },
+    {
+      "id": "required-suite",
+      "op": "equal",
+      "left": {
+        "source": "evidence",
+        "path": [
+          "test_attestation",
+          "claims",
+          "test_suite"
+        ]
+      },
+      "right": {
+        "source": "state",
+        "path": [
+          "required_suite"
+        ]
+      }
+    },
+    {
+      "id": "tests-passed",
+      "op": "equal",
+      "left": {
+        "source": "evidence",
+        "path": [
+          "test_attestation",
+          "claims",
+          "result"
+        ]
+      },
+      "right": {
+        "literal": "PASS"
+      }
+    }
+  ],
+  "postconditions": []
+}

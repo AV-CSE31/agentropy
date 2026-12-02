@@ -1,15 +1,14 @@
 # Agentropy: end-to-end plan
 
-Revision 2, 2 December 2026. The [G2 decision](comparisons/G2_DECISION.md)
-selects a Rust extension for OPA. P03 awaits the separate Veridian G1 result.
+Revision 3, 2 December 2026. The [G2 decision](comparisons/G2_DECISION.md)
+selects Rego for policy evaluation. Agentropy embeds compiled Rego in the
+standalone Rust executable. The protocol acceptance checks and SDK live here.
 
 ## 0. How this document fits
 
 - This is the plan for the **Agentropy repository only**: from creating the
   repo to the first public release and what follows it.
-- The Veridian work (defect fixes, tasks P00 and P01) stays in
-  `AGENTROPY_CORE_SPEC.md`. Task IDs here match that file. Where the two
-  overlap on P02 to P09, this document governs.
+- This repository owns its implementation, fixtures, models, vectors, and checks.
 - Tasks marked **(new)** were not in the earlier specification.
 - "Agentropy" is a working name. `agentropy.net` is used by another AI project.
   The name was unregistered on crates.io, PyPI and npm on 1 December 2026.
@@ -41,8 +40,8 @@ do. Section 3 is the test of that claim.
 
 | Work | May start when |
 |---|---|
-| Repo creation, scenarios, tool comparison (P02) | Now, alongside the Veridian fixes |
-| Specification and model (P03) | Gate G1 (all Veridian regression tests pass) **and** gate G2 |
+| Repo creation, scenarios, tool comparison (P02) | At the start of the project |
+| Specification and model (P03) | Gate G1 (valid in-repository fixtures) **and** gate G2 |
 | Any kernel code (P04 onward) | Gate G3 |
 
 The Agentropy repo may hold scenarios, the specification, the model and test
@@ -113,7 +112,6 @@ single-use redemption and recovery uses the rail's idempotency key and lookup.
 - Robustness, stability, barrier and trajectory math, until a scenario needs it.
 - Connectors to real systems of record. The kernel verifies evidence it is
   given; demos use synthetic issuers.
-- Byte compatibility with Veridian formats, and the Veridian runner API.
 - Real payment rails, real credentials, hosted services.
 - Agentropy Dynamics.
 - Performance claims before P08 measurements.
@@ -225,14 +223,13 @@ agentropy/
 
 ## 7. Work plan
 
-Durations are estimates, not commitments. The hours per day behind them are not
-stated. Scale them by however much the Veridian fixes (P01) overrun.
+Durations are planning estimates.
 
 ### P02. Build or adopt (1–2 weeks)
 
 | ID | Depends on | Deliverable | Acceptance |
 |---|---|---|---|
-| P02.0 **(new)** | none | Private repo with licence, `AGENTS.md`, this plan, empty CI | Repo exists; CI runs and passes on an empty workspace |
+| P02.0 **(new)** | none | Repository with licence, `AGENTS.md`, this plan, and initial CI | Repository and initial checks are verifiable |
 | P02.1 | P02.0 | Scenarios S01–S12 and the decision rule | Committed before any P02.2 commit |
 | P02.2 | P02.1 | Scenarios in the Agent Governance Toolkit, Cedar and OPA | Results table with runnable code for every cell |
 | P02.3 | P02.1 | S10 and S11 on Restate, Temporal and DBOS | For each: what it guarantees, what Agentropy must still own |
@@ -245,10 +242,10 @@ stated. Scale them by however much the Veridian fixes (P01) overrun.
 
 | ID | Depends on | Deliverable | Acceptance |
 |---|---|---|---|
-| P03.1 | G1, G2 | Normative permit and execution specification | Every state, transition, trusted input and reason code is numbered; each Veridian fix D1–D5 maps to a rule |
+| P03.1 | G1, G2 | Normative permit and execution specification | Numbered rules cover states, transitions, trusted inputs, reason codes, and I1–I7 |
 | P03.2 | P03.1 | Model in TLA+ or Stateright | I1–I5 hold with two executors, one crash, one revoke |
 | P03.3 | P03.2 | Mutation check of the model | Reintroducing each of D2, D3 and D4 makes the checker fail |
-| P03.4 | P03.1 | Normative vectors | Corrected Veridian passes all; includes Unicode NFC and Ed25519 edge cases |
+| P03.4 | P03.1 | Normative vectors | An independent in-repository validator checks Unicode NFC and Ed25519 DSSE cases |
 | P03.5 | P03.1 | Decision-algebra truth tables | Cover empty, unknown and mixed clause sets; stored as vectors |
 | P03.6 **(new)** | P03.1 | Contract schema: clauses, evidence requirements, invariants, postconditions | S01–S12 are each written as a contract file that validates |
 | P03.7 **(new)** | P03.1 | Threat model | Each trusted party in section 5 has a "what breaks if compromised" entry |
@@ -259,7 +256,7 @@ stated. Scale them by however much the Veridian fixes (P01) overrun.
 
 | ID | Depends on | Acceptance |
 |---|---|---|
-| P04.1 | G3 | Rust canonicalizes and digests protocol inputs, invokes a local OPA evaluator, and maps its results to the verified decision types. OPA evaluates exact invariants with Rego. P03.4 and P03.5 vectors pass in the integration tests. |
+| P04.1 | G3 | Rust canonicalizes protocol inputs and evaluates the embedded Rego module locally. P03.4 and P03.5 vectors pass in the integration tests. |
 | P04.2 | P04.1 | The Rust extension uses `#![forbid(unsafe_code)]`. Clippy denies `unwrap_used`, `expect_used`, `panic`, `indexing_slicing`, and `arithmetic_side_effects`. |
 | P04.3 | P04.1 | Property tests: encode-decode round trip; reordered input gives the same digest |
 | P04.4 | P04.1 | Every extension parser has a fuzz target. Record a local campaign with zero crashes. |
@@ -271,10 +268,10 @@ stated. Scale them by however much the Veridian fixes (P01) overrun.
 | ID | Depends on | Acceptance |
 |---|---|---|
 | P05.1 | P04 | DSSE permits with typed states, versioned payloads and the four boundaries in 6.3. Inject clock and state providers at executor construction. |
-| P05.2 | P05.1 | The seven Veridian defect shapes (D1–D7) pass as Rust tests |
+| P05.2 | P05.1 | Rust regression tests cover incorrect binding, recovery, freshness, revocation, exact arithmetic, and change scope |
 | P05.3 | P05.1 | Concurrency test for redemption: exactly one winner |
 | P05.4 | P05.1 | Bounded proof of verdict precedence across OPA result mapping and issuance. Exact numeric boundary vectors run in OPA. Bound the extension's numeric parsing and counters. |
-| P05.5 | P05.2 | Differential run against corrected Veridian on all vectors: zero mismatches |
+| P05.5 | P05.2 | The embedded Rust implementation matches the in-repository normative vectors with zero mismatches |
 | P05.6 | P05.1 | The executor signs the observed outcome as a DSSE receipt. The offline verifier binds the receipt to the original action and permit and evaluates postconditions in OPA. S07 passes. |
 | P05.7 **(new)** | P05.1 | The extension authenticates evidence before passing claims to OPA. Wrong issuer, altered payload, stale and missing evidence produce the specified reason codes. S03, S04 and S09 pass through the offline verifier. |
 
@@ -292,7 +289,7 @@ stated. Scale them by however much the Veridian fixes (P01) overrun.
 
 | ID | Depends on | Acceptance |
 |---|---|---|
-| P07.1 | P05 | Wheels for Linux, macOS and Windows; ABI choice recorded |
+| P07.1 | P05 | Installable Python SDK drives the standalone executable through its versioned JSON interface |
 | P07.2 | P07.1 | SDK passes the P03.4 vectors; a Rust panic becomes a Python exception, never an abort |
 | P07.3 | P07.1 | Clean environment: install, run S03 and S07, verify the receipt offline |
 | P07.4 | P07.3 | One person who is not you completes P07.3; time and failures recorded |
@@ -317,7 +314,7 @@ stated. Scale them by however much the Veridian fixes (P01) overrun.
 | P09.1 | G5 | Public name cleared across registries, domains and trademarks |
 | P09.2 | P09.1 | Artifacts built from a tag, with checksums and provenance |
 | P09.3 | P09.2 | You approve the tag and the publication |
-| P09.4 **(new)** | P09.3 | Migration note in the Veridian README pointing to Agentropy; Veridian stays published |
+| P09.4 **(new)** | P09.3 | Publish the Agentropy upgrade and signed format compatibility notes |
 | P09.5 **(new)** | P09.3 | Security policy, issue templates, and a statement of which versions get fixes |
 
 **Versioning.** `0.1.0-alpha.N` until an outside user has integrated it. Every
@@ -331,7 +328,7 @@ are each added only when a user or a scenario needs them.
 | Requirement | Tool | From | Threshold |
 |---|---|---|---|
 | Unit and integration | `cargo test` | P04 | All pass |
-| Normative vectors | `vectors/` | P03 | All pass in Rust, Python SDK and corrected Veridian |
+| Normative vectors | `vectors/` | P03 | All pass in the standalone validator and Rust integration tests |
 | Property-based | Proptest | P04 | Round trip, digest stability |
 | Coverage | `cargo-llvm-cov` | P04 | 90% lines in kernel crates |
 | Mutation | `cargo-mutants` | P04 | No unexplained survivor in decision, invariant, permit code |
@@ -341,7 +338,7 @@ are each added only when a user or a scenario needs them.
 | Protocol model | TLA+ or Stateright | P03 | I1–I5 plus mutation check |
 | Benchmarks | Criterion locally, `iai-callgrind` in CI | P08 | Budget set after first measurement |
 | Dependencies | `cargo-audit`, `cargo-deny` | P04 | Clean |
-| Differential | Corrected Veridian against Rust | P05 | Zero mismatches |
+| Conformance | Agentropy vectors against Rust | P05 | Zero mismatches |
 
 Tool versions and licences are checked when each is adopted.
 
@@ -349,7 +346,7 @@ Tool versions and licences are checked when each is adopted.
 
 | Gate | Passes when | If it fails |
 |---|---|---|
-| G1 | Veridian regression suite has zero expected failures | P03 does not start |
+| G1 | The in-repository scenario validator passes | P03 does not start |
 | G2 | Decision memo follows the pre-registered rule | Extend an existing tool, or stop |
 | G3 | Model checked, mutations caught, vectors and contracts valid | No kernel code |
 | G4 | Zero differential mismatches | No persistence work |
@@ -381,7 +378,7 @@ Tool versions and licences are checked when each is adopted.
 
 ## 12. First steps, in order
 
-1. Apply `veridian-first-sprint.patch` to Veridian and push it.
-2. Create the private Agentropy repo (P02.0).
-3. Commit the scenarios and decision rule (P02.1).
-4. Continue the Veridian fixes while running the tool comparison (P02.2–P02.4).
+1. Initialize the Agentropy repo (P02.0).
+2. Commit the scenarios and decision rule (P02.1).
+3. Run the tool comparison (P02.2–P02.4).
+4. Validate the standalone specification, model, and vectors before P04.

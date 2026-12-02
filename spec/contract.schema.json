@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agentropy:contract:v1",
+  "title": "Agentropy contract v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "id", "evidence", "preconditions", "postconditions"],
+  "properties": {
+    "version": {"const": 1},
+    "id": {"$ref": "#/$defs/id"},
+    "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
+    "preconditions": {"type": "array", "items": {"$ref": "#/$defs/clause"}},
+    "postconditions": {"type": "array", "items": {"$ref": "#/$defs/clause"}}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"},
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "issuer", "max_age_seconds"],
+      "properties": {
+        "name": {"$ref": "#/$defs/id"},
+        "issuer": {"$ref": "#/$defs/id"},
+        "max_age_seconds": {"type": "integer", "minimum": 0, "maximum": 9223372036854775807}
+      }
+    },
+    "json": {
+      "oneOf": [
+        {"type": ["null", "string", "boolean"]},
+        {"type": "integer", "minimum": -9223372036854775808, "maximum": 9223372036854775807},
+        {"type": "array", "items": {"$ref": "#/$defs/json"}},
+        {"type": "object", "additionalProperties": {"$ref": "#/$defs/json"}}
+      ]
+    },
+    "path": {
+      "type": "array",
+      "items": {
+        "oneOf": [{"type": "string"}, {"type": "integer", "minimum": 0, "maximum": 9223372036854775807}]
+      }
+    },
+    "operand": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source", "path"],
+          "properties": {
+            "source": {"enum": ["action", "state", "evidence", "outcome"]},
+            "path": {"$ref": "#/$defs/path"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["literal"],
+          "properties": {"literal": {"$ref": "#/$defs/json"}}
+        }
+      ]
+    },
+    "comparison": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "op", "left", "right"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "op": {"enum": ["equal", "subset"]},
+        "left": {"$ref": "#/$defs/operand"},
+        "right": {"$ref": "#/$defs/operand"}
+      }
+    },
+    "bounds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "op", "value"],
+      "anyOf": [{"required": ["minimum"]}, {"required": ["maximum"]}],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "op": {"const": "bounds"},
+        "value": {"$ref": "#/$defs/operand"},
+        "minimum": {"$ref": "#/$defs/operand"},
+        "maximum": {"$ref": "#/$defs/operand"}
+      }
+    },
+    "conservation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "op", "inputs", "outputs"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "op": {"const": "conservation"},
+        "inputs": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/operand"}},
+        "outputs": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/operand"}}
+      }
+    },
+    "aggregate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "op", "values", "function"],
+      "anyOf": [{"required": ["minimum"]}, {"required": ["maximum"]}],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "op": {"const": "aggregate"},
+        "values": {"$ref": "#/$defs/operand"},
+        "item_path": {"$ref": "#/$defs/path"},
+        "function": {"enum": ["sum", "count", "min", "max"]},
+        "minimum": {"$ref": "#/$defs/operand"},
+        "maximum": {"$ref": "#/$defs/operand"}
+      }
+    },
+    "clause": {
+      "oneOf": [
+        {"$ref": "#/$defs/comparison"},
+        {"$ref": "#/$defs/bounds"},
+        {"$ref": "#/$defs/conservation"},
+        {"$ref": "#/$defs/aggregate"}
+      ]
+    }
+  }
+}

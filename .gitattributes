@@ -1,0 +1,2 @@
+/policy/*.rego text eol=lf
+/policy/*.wasm binary

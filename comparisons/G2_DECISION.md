@@ -27,4 +27,4 @@ Use DSSE for permits and receipts with distinct versioned payload types. Both DS
 
 Use a minimal SQLite outbox for the initial synthetic integration. Restate, Temporal and DBOS each recovered the committed result and returned UNKNOWN when the mock rail had no commit. Each depended on the shared atomic authority transaction and the idempotent rail's lookup. SQLite owns that transaction in the comparison and the synthetic integration needs no workflow server. Use conditional redemption to write the intent once and bind lookup to the original action and permit. G4 still gates persistence work. [Durable execution checks](lifecycle/README.md)
 
-The comparison establishes functional behavior for the frozen scenarios. The external Veridian G1 result gates the normative specification and model. G3 gates the Rust extension implementation.
+The comparison establishes functional behavior for the frozen scenarios. The standalone deployment embeds the compiled Rego module. Agentropy's own model and vectors determine G3 before implementation.

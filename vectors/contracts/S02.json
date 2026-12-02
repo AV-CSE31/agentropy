@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "id": "payee-allowlist",
+  "evidence": [],
+  "preconditions": [
+    {
+      "id": "approved-payees",
+      "op": "subset",
+      "left": {
+        "source": "action",
+        "path": [
+          "params",
+          "payees"
+        ]
+      },
+      "right": {
+        "source": "state",
+        "path": [
+          "approved_payees"
+        ]
+      }
+    }
+  ],
+  "postconditions": []
+}

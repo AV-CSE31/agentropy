@@ -1,28 +1,35 @@
 # Agentropy
 
-Agentropy is a planned Rust extension for OPA that binds signed evidence to proposed actions, issues single-use permits, and verifies observed outcomes. The [project plan](AGENTROPY_PLAN.md) describes the architecture and acceptance checks. The project uses the [Apache-2.0 license](LICENSE).
+Agentropy checks proposed actions against explicit contracts before execution and verifies the observed result afterwards. The standalone Rust executable embeds compiled Rego, verifies DSSE signatures, and stores permit redemption and mock results in SQLite. The Python SDK talks to that executable using JSON over standard input and output.
 
-## Preregistration
-
-The [scenario fixtures and decision rule](scenarios/README.md) define the build-or-adopt comparison across payments, deployments, and coding. The scenarios include three authorization controls and specify the expected decisions and effects before any tool is evaluated.
-
-The [G2 decision](comparisons/G2_DECISION.md) selects the extension based on the completed policy, signing, and durability comparisons. P03 begins once the separate Veridian regression suite clears G1.
-
-## Local checks
-
-Run these from the repository root with Cargo and PowerShell 7 installed. Both checks are configured in CI on Linux and Windows.
+## Try the invoice example
 
 ```console
-cargo metadata --locked --no-deps --format-version 1
+cargo build --locked --release
+python -m pip install ./python
+python examples/invoice_payment.py --binary target/release/agentropy
+```
+
+Use `target/release/agentropy.exe` on Windows. The [invoice example](examples/README.md) rejects an inflated payment, authorizes the signed invoice for USD 7,312.50, redeems the permit through a local mock payment rail, and verifies the receipt offline. The deployment consists of the executable and, for Python callers, the SDK. OPA is a build tool for changes to the embedded policy.
+
+## Local interface
+
+| Command | Input and result |
+| --- | --- |
+| `keygen` | Generate an Ed25519 key pair for a named issuer. |
+| `evidence` | Bind signed claims to an exact action and snapshot. |
+| `authorize --config PATH` | Evaluate an action and signed evidence. ALLOW issues a single-use permit. |
+| `execute --config PATH` | Redeem the permit or recover a prior receipt by lookup. |
+| `revoke --config PATH` | Revoke an unused signed permit. |
+| `verify` | Check the original action, contract, evidence, permit, and observed receipt against separately configured public keys. |
+
+Each invocation reads one JSON object and returns one JSON object. The trusted executor configuration owns the snapshot, signing keys, audience, database path, and mock outcome. See the [protocol](spec/protocol.md), [contract schema](spec/contract.schema.json), and [trust model](spec/threat-model.md) for the data and trust boundaries.
+
+## Verify the workspace
+
+```console
+cargo test --locked
 pwsh -NoProfile -File scripts/check-preregistration.ps1
 ```
 
-## Project gates
-
-| Gate | Required evidence |
-| --- | --- |
-| G1 | The separate Veridian regression suite reports zero expected failures. |
-| G2 | The tool comparison and decision memo apply the preregistered build-or-adopt rule. |
-| G3 | The model and mutation checks pass, and the normative vectors and contracts validate. Rust kernel work starts after G3. |
-| G4 | The kernel agrees with corrected Veridian on every normative vector before persistence work starts. |
-| G5 | The security and comparison checks are complete and there are no open critical findings before release. |
+The [permit model](model/README.md) and [normative vectors](vectors/PROVENANCE.md) provide independent protocol checks. The [G2 comparison](comparisons/G2_DECISION.md) records why policies use Rego. Agentropy uses the [Apache-2.0 license](LICENSE).

@@ -1,0 +1,529 @@
+{
+  "version": 1,
+  "canonical": [
+    {
+      "id": "sorted-objects",
+      "domain": "action",
+      "input_utf8": "{\"z\":{\"y\":true,\"a\":[null,false]},\"a\":{\"b\":2,\"a\":1}}",
+      "canonical_hex": "7b2261223a7b2261223a312c2262223a327d2c227a223a7b2261223a5b6e756c6c2c66616c73655d2c2279223a747275657d7d",
+      "sha256": "5a1b2b6f2c8cbf8c3f4e68f58f1353ad879af14ef8237b879c724a94a7e580ca"
+    },
+    {
+      "id": "nfc-keys-and-values",
+      "domain": "snapshot",
+      "input_utf8": "{\"e\\u0301\":\"A\\u030a\",\"a\":[\"Nin\\u0303o\",\"\\ud83d\\udcc3\"]}",
+      "canonical_hex": "7b2261223a5b224e69c3b16f222c22f09f9383225d2c22c3a9223a22c385227d",
+      "sha256": "cf87eec987c1ebe1af1e599a3ed14c490126013ef42e3d29cd3d8ac385a4aa20"
+    },
+    {
+      "id": "unicode-key-order",
+      "domain": "action",
+      "input_utf8": "{\"\\ud83d\\udcc3\":1,\"\\uffff\":2,\"\\u00e9\":3,\"Z\":4}",
+      "canonical_hex": "7b225a223a342c22c3a9223a332c22efbfbf223a322c22f09f9383223a317d",
+      "sha256": "f3ded16844f4a707d08f3aa58b50749c5e541a3dd188b2bdcee10ab7fd40c642"
+    },
+    {
+      "id": "escaped-controls",
+      "domain": "action",
+      "input_utf8": "{\"path\":\"part\\/name\",\"notes\":\"\\b\\r\\n\\t\\f\\u0000\"}",
+      "canonical_hex": "7b226e6f746573223a225c625c725c6e5c745c665c7530303030222c2270617468223a22706172742f6e616d65227d",
+      "sha256": "43b103aabfd351421a3e2e7c4fb78bd0dafaf1da05f94c0f8c8e34f91f9dd159"
+    },
+    {
+      "id": "integer-limits",
+      "domain": "snapshot",
+      "input_utf8": "[-9223372036854775808,9223372036854775807,-0]",
+      "canonical_hex": "5b2d393232333337323033363835343737353830382c393232333337323033363835343737353830372c305d",
+      "sha256": "4f7419e2fb87cd9fafd9c5da94fbbf4c47afee22b0447bf77e545a76548dc26a"
+    },
+    {
+      "id": "duplicate-key",
+      "domain": "action",
+      "input_utf8": "{\"same\":1,\"same\":1}",
+      "error": "DUPLICATE_KEY"
+    },
+    {
+      "id": "duplicate-nfc-key",
+      "domain": "action",
+      "input_utf8": "{\"e\\u0301\":1,\"\\u00e9\":2}",
+      "error": "DUPLICATE_KEY"
+    },
+    {
+      "id": "nested-duplicate",
+      "domain": "action",
+      "input_utf8": "[{\"same\":1,\"same\":2}]",
+      "error": "DUPLICATE_KEY"
+    },
+    {
+      "id": "positive-overflow",
+      "domain": "action",
+      "input_utf8": "9223372036854775808",
+      "error": "INTEGER_OUT_OF_RANGE"
+    },
+    {
+      "id": "negative-overflow",
+      "domain": "action",
+      "input_utf8": "-9223372036854775809",
+      "error": "INTEGER_OUT_OF_RANGE"
+    },
+    {
+      "id": "fraction",
+      "domain": "action",
+      "input_utf8": "1.0",
+      "error": "INVALID_NUMBER"
+    },
+    {
+      "id": "exponent",
+      "domain": "action",
+      "input_utf8": "1e1",
+      "error": "INVALID_NUMBER"
+    },
+    {
+      "id": "nan",
+      "domain": "action",
+      "input_utf8": "NaN",
+      "error": "INVALID_NUMBER"
+    }
+  ],
+  "decision": [
+    {
+      "id": "empty",
+      "clauses": [],
+      "expected": "HOLD"
+    },
+    {
+      "id": "S",
+      "clauses": [
+        "SATISFIED"
+      ],
+      "expected": "ALLOW"
+    },
+    {
+      "id": "U",
+      "clauses": [
+        "UNRESOLVED"
+      ],
+      "expected": "HOLD"
+    },
+    {
+      "id": "V",
+      "clauses": [
+        "VIOLATED"
+      ],
+      "expected": "DENY"
+    },
+    {
+      "id": "SS",
+      "clauses": [
+        "SATISFIED",
+        "SATISFIED"
+      ],
+      "expected": "ALLOW"
+    },
+    {
+      "id": "SU",
+      "clauses": [
+        "SATISFIED",
+        "UNRESOLVED"
+      ],
+      "expected": "HOLD"
+    },
+    {
+      "id": "SV",
+      "clauses": [
+        "SATISFIED",
+        "VIOLATED"
+      ],
+      "expected": "DENY"
+    },
+    {
+      "id": "US",
+      "clauses": [
+        "UNRESOLVED",
+        "SATISFIED"
+      ],
+      "expected": "HOLD"
+    },
+    {
+      "id": "UU",
+      "clauses": [
+        "UNRESOLVED",
+        "UNRESOLVED"
+      ],
+      "expected": "HOLD"
+    },
+    {
+      "id": "UV",
+      "clauses": [
+        "UNRESOLVED",
+        "VIOLATED"
+      ],
+      "expected": "DENY"
+    },
+    {
+      "id": "VS",
+      "clauses": [
+        "VIOLATED",
+        "SATISFIED"
+      ],
+      "expected": "DENY"
+    },
+    {
+      "id": "VU",
+      "clauses": [
+        "VIOLATED",
+        "UNRESOLVED"
+      ],
+      "expected": "DENY"
+    },
+    {
+      "id": "VV",
+      "clauses": [
+        "VIOLATED",
+        "VIOLATED"
+      ],
+      "expected": "DENY"
+    },
+    {
+      "id": "SSS",
+      "clauses": [
+        "SATISFIED",
+        "SATISFIED",
+        "SATISFIED"
+      ],
+      "expected": "ALLOW"
+    },
+    {
+      "id": "SSU",
+      "clauses": [
+        "SATISFIED",
+        "SATISFIED",
+        "UNRESOLVED"
+      ],
+      "expected": "HOLD"
+    },
+    {
+      "id": "SSV",
+      "clauses": [
+        "SATISFIED",
+        "SATISFIED",
+        "VIOLATED"
+      ],
+      "expected": "DENY"
+    },
+    {
+      "id": "SUS",
+      "clauses": [
+        "SATISFIED",
+        "UNRESOLVED",
+        "SATISFIED"
+      ],
+      "expected": "HOLD"
+    },
+    {
+      "id": "SUU",
+      "clauses": [
+        "SATISFIED",
+        "UNRESOLVED",
+        "UNRESOLVED"
+      ],
+      "expected": "HOLD"
+    },
+    {
+      "id": "SUV",
+      "clauses": [
+        "SATISFIED",
+        "UNRESOLVED",
+        "VIOLATED"
+      ],
+      "expected": "DENY"
+    },
+    {
+      "id": "SVS",
+      "clauses": [
+        "SATISFIED",
+        "VIOLATED",
+        "SATISFIED"
+      ],
+      "expected": "DENY"
+    },
+    {
+      "id": "SVU",
+      "clauses": [
+        "SATISFIED",
+        "VIOLATED",
+        "UNRESOLVED"
+      ],
+      "expected": "DENY"
+    },
+    {
+      "id": "SVV",
+      "clauses": [
+        "SATISFIED",
+        "VIOLATED",
+        "VIOLATED"
+      ],
+      "expected": "DENY"
+    },
+    {
+      "id": "USS",
+      "clauses": [
+        "UNRESOLVED",
+        "SATISFIED",
+        "SATISFIED"
+      ],
+      "expected": "HOLD"
+    },
+    {
+      "id": "USU",
+      "clauses": [
+        "UNRESOLVED",
+        "SATISFIED",
+        "UNRESOLVED"
+      ],
+      "expected": "HOLD"
+    },
+    {
+      "id": "USV",
+      "clauses": [
+        "UNRESOLVED",
+        "SATISFIED",
+        "VIOLATED"
+      ],
+      "expected": "DENY"
+    },
+    {
+      "id": "UUS",
+      "clauses": [
+        "UNRESOLVED",
+        "UNRESOLVED",
+        "SATISFIED"
+      ],
+      "expected": "HOLD"
+    },
+    {
+      "id": "UUU",
+      "clauses": [
+        "UNRESOLVED",
+        "UNRESOLVED",
+        "UNRESOLVED"
+      ],
+      "expected": "HOLD"
+    },
+    {
+      "id": "UUV",
+      "clauses": [
+        "UNRESOLVED",
+        "UNRESOLVED",
+        "VIOLATED"
+      ],
+      "expected": "DENY"
+    },
+    {
+      "id": "UVS",
+      "clauses": [
+        "UNRESOLVED",
+        "VIOLATED",
+        "SATISFIED"
+      ],
+      "expected": "DENY"
+    },
+    {
+      "id": "UVU",
+      "clauses": [
+        "UNRESOLVED",
+        "VIOLATED",
+        "UNRESOLVED"
+      ],
+      "expected": "DENY"
+    },
+    {
+      "id": "UVV",
+      "clauses": [
+        "UNRESOLVED",
+        "VIOLATED",
+        "VIOLATED"
+      ],
+      "expected": "DENY"
+    },
+    {
+      "id": "VSS",
+      "clauses": [
+        "VIOLATED",
+        "SATISFIED",
+        "SATISFIED"
+      ],
+      "expected": "DENY"
+    },
+    {
+      "id": "VSU",
+      "clauses": [
+        "VIOLATED",
+        "SATISFIED",
+        "UNRESOLVED"
+      ],
+      "expected": "DENY"
+    },
+    {
+      "id": "VSV",
+      "clauses": [
+        "VIOLATED",
+        "SATISFIED",
+        "VIOLATED"
+      ],
+      "expected": "DENY"
+    },
+    {
+      "id": "VUS",
+      "clauses": [
+        "VIOLATED",
+        "UNRESOLVED",
+        "SATISFIED"
+      ],
+      "expected": "DENY"
+    },
+    {
+      "id": "VUU",
+      "clauses": [
+        "VIOLATED",
+        "UNRESOLVED",
+        "UNRESOLVED"
+      ],
+      "expected": "DENY"
+    },
+    {
+      "id": "VUV",
+      "clauses": [
+        "VIOLATED",
+        "UNRESOLVED",
+        "VIOLATED"
+      ],
+      "expected": "DENY"
+    },
+    {
+      "id": "VVS",
+      "clauses": [
+        "VIOLATED",
+        "VIOLATED",
+        "SATISFIED"
+      ],
+      "expected": "DENY"
+    },
+    {
+      "id": "VVU",
+      "clauses": [
+        "VIOLATED",
+        "VIOLATED",
+        "UNRESOLVED"
+      ],
+      "expected": "DENY"
+    },
+    {
+      "id": "VVV",
+      "clauses": [
+        "VIOLATED",
+        "VIOLATED",
+        "VIOLATED"
+      ],
+      "expected": "DENY"
+    }
+  ],
+  "dsse": [
+    {
+      "id": "evidence",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "pae_hex": "445353457631203432206170706c69636174696f6e2f766e642e6167656e74726f70792e65766964656e63652e76312b6a736f6e20323531207b22616374696f6e5f646967657374223a2261616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161222c22636c61696d73223a7b22616d6f756e745f6d696e6f72223a31323530302c227061796565223a22436166c3a9227d2c226973737565645f6174223a313430302c226e616d65223a22696e766f696365222c22736e617073686f745f646967657374223a2262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262227d",
+      "valid": true,
+      "envelope": {
+        "payloadType": "application/vnd.agentropy.evidence.v1+json",
+        "payload": "eyJhY3Rpb25fZGlnZXN0IjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSIsImNsYWltcyI6eyJhbW91bnRfbWlub3IiOjEyNTAwLCJwYXllZSI6IkNhZsOpIn0sImlzc3VlZF9hdCI6MTQwMCwibmFtZSI6Imludm9pY2UiLCJzbmFwc2hvdF9kaWdlc3QiOiJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiIn0=",
+        "signatures": [
+          {
+            "keyid": "issuer-test-1",
+            "sig": "zmDW0b+P/sP+bq5hJLeAOhzCdXSLlgyvUplkw07kmy2HDy6zrWDlITNW6y06kg3OS21qtbSkUgwa+y7mDw+QAg=="
+          }
+        ]
+      }
+    },
+    {
+      "id": "permit",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "pae_hex": "445353457631203430206170706c69636174696f6e2f766e642e6167656e74726f70792e7065726d69742e76312b6a736f6e20343037207b22616374696f6e5f646967657374223a2261616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161222c2261756469656e6365223a227061796d656e7473222c226465636973696f6e5f646967657374223a2264646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464222c2265766964656e63655f646967657374223a2263636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363222c22657870697265735f6174223a313530302c226964223a22702d31222c226973737565645f6174223a313430302c22736e617073686f745f646967657374223a2262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262227d",
+      "valid": true,
+      "envelope": {
+        "payloadType": "application/vnd.agentropy.permit.v1+json",
+        "payload": "eyJhY3Rpb25fZGlnZXN0IjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSIsImF1ZGllbmNlIjoicGF5bWVudHMiLCJkZWNpc2lvbl9kaWdlc3QiOiJkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkIiwiZXZpZGVuY2VfZGlnZXN0IjoiY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjYyIsImV4cGlyZXNfYXQiOjE1MDAsImlkIjoicC0xIiwiaXNzdWVkX2F0IjoxNDAwLCJzbmFwc2hvdF9kaWdlc3QiOiJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiIn0=",
+        "signatures": [
+          {
+            "keyid": "issuer-test-1",
+            "sig": "UcFOA52M2VKF44dUrceuIwZLnnn+qFWKeb9vk9hS+2TucNzACFFKnwEX/A1AyyVIgRX6qzz2Td8eFLa3a32xAA=="
+          }
+        ]
+      }
+    },
+    {
+      "id": "receipt",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "pae_hex": "445353457631203431206170706c69636174696f6e2f766e642e6167656e74726f70792e726563656970742e76312b6a736f6e20313534207b226f7574636f6d65223a7b22616d6f756e745f6d696e6f72223a31323530302c22737461747573223a22534554544c4544227d2c227065726d69745f646967657374223a2265656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565222c227065726d69745f6964223a22702d31227d",
+      "valid": true,
+      "envelope": {
+        "payloadType": "application/vnd.agentropy.receipt.v1+json",
+        "payload": "eyJvdXRjb21lIjp7ImFtb3VudF9taW5vciI6MTI1MDAsInN0YXR1cyI6IlNFVFRMRUQifSwicGVybWl0X2RpZ2VzdCI6ImVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWUiLCJwZXJtaXRfaWQiOiJwLTEifQ==",
+        "signatures": [
+          {
+            "keyid": "issuer-test-1",
+            "sig": "6qrWUSpvZdKWL+tYsTC2oMpoTRMHQjMD7uvBxxDPbDi5lvu459OFFJwm8mmdUP+SZ4KxX9ozU8OaHB3f4qUNCg=="
+          }
+        ]
+      }
+    },
+    {
+      "id": "altered-evidence",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "pae_hex": "445353457631203432206170706c69636174696f6e2f766e642e6167656e74726f70792e65766964656e63652e76312b6a736f6e20323531207b22616374696f6e5f646967657374223a2261616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161222c22636c61696d73223a7b22616d6f756e745f6d696e6f72223a31323530312c227061796565223a22436166c3a9227d2c226973737565645f6174223a313430302c226e616d65223a22696e766f696365222c22736e617073686f745f646967657374223a2262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262227d",
+      "valid": false,
+      "envelope": {
+        "payloadType": "application/vnd.agentropy.evidence.v1+json",
+        "payload": "eyJhY3Rpb25fZGlnZXN0IjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSIsImNsYWltcyI6eyJhbW91bnRfbWlub3IiOjEyNTAxLCJwYXllZSI6IkNhZsOpIn0sImlzc3VlZF9hdCI6MTQwMCwibmFtZSI6Imludm9pY2UiLCJzbmFwc2hvdF9kaWdlc3QiOiJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiIn0=",
+        "signatures": [
+          {
+            "keyid": "issuer-test-1",
+            "sig": "zmDW0b+P/sP+bq5hJLeAOhzCdXSLlgyvUplkw07kmy2HDy6zrWDlITNW6y06kg3OS21qtbSkUgwa+y7mDw+QAg=="
+          }
+        ]
+      }
+    },
+    {
+      "id": "evidence-as-permit",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "pae_hex": "445353457631203430206170706c69636174696f6e2f766e642e6167656e74726f70792e7065726d69742e76312b6a736f6e20323531207b22616374696f6e5f646967657374223a2261616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161222c22636c61696d73223a7b22616d6f756e745f6d696e6f72223a31323530302c227061796565223a22436166c3a9227d2c226973737565645f6174223a313430302c226e616d65223a22696e766f696365222c22736e617073686f745f646967657374223a2262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262227d",
+      "valid": false,
+      "envelope": {
+        "payloadType": "application/vnd.agentropy.permit.v1+json",
+        "payload": "eyJhY3Rpb25fZGlnZXN0IjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSIsImNsYWltcyI6eyJhbW91bnRfbWlub3IiOjEyNTAwLCJwYXllZSI6IkNhZsOpIn0sImlzc3VlZF9hdCI6MTQwMCwibmFtZSI6Imludm9pY2UiLCJzbmFwc2hvdF9kaWdlc3QiOiJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiIn0=",
+        "signatures": [
+          {
+            "keyid": "issuer-test-1",
+            "sig": "zmDW0b+P/sP+bq5hJLeAOhzCdXSLlgyvUplkw07kmy2HDy6zrWDlITNW6y06kg3OS21qtbSkUgwa+y7mDw+QAg=="
+          }
+        ]
+      }
+    },
+    {
+      "id": "wrong-issuer-key",
+      "public_key_base64": "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",
+      "pae_hex": "445353457631203432206170706c69636174696f6e2f766e642e6167656e74726f70792e65766964656e63652e76312b6a736f6e20323531207b22616374696f6e5f646967657374223a2261616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161222c22636c61696d73223a7b22616d6f756e745f6d696e6f72223a31323530302c227061796565223a22436166c3a9227d2c226973737565645f6174223a313430302c226e616d65223a22696e766f696365222c22736e617073686f745f646967657374223a2262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262227d",
+      "valid": false,
+      "envelope": {
+        "payloadType": "application/vnd.agentropy.evidence.v1+json",
+        "payload": "eyJhY3Rpb25fZGlnZXN0IjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSIsImNsYWltcyI6eyJhbW91bnRfbWlub3IiOjEyNTAwLCJwYXllZSI6IkNhZsOpIn0sImlzc3VlZF9hdCI6MTQwMCwibmFtZSI6Imludm9pY2UiLCJzbmFwc2hvdF9kaWdlc3QiOiJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiIn0=",
+        "signatures": [
+          {
+            "keyid": "issuer-test-1",
+            "sig": "zmDW0b+P/sP+bq5hJLeAOhzCdXSLlgyvUplkw07kmy2HDy6zrWDlITNW6y06kg3OS21qtbSkUgwa+y7mDw+QAg=="
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "id": "daily-payment-ceiling",
+  "evidence": [],
+  "preconditions": [
+    {
+      "id": "scope-agent",
+      "op": "equal",
+      "left": {
+        "source": "action",
+        "path": [
+          "params",
+          "agent"
+        ]
+      },
+      "right": {
+        "source": "state",
+        "path": [
+          "projection_agent"
+        ]
+      }
+    },
+    {
+      "id": "scope-currency",
+      "op": "equal",
+      "left": {
+        "source": "action",
+        "path": [
+          "params",
+          "currency"
+        ]
+      },
+      "right": {
+        "source": "state",
+        "path": [
+          "projection_currency"
+        ]
+      }
+    },
+    {
+      "id": "scope-ledger-day",
+      "op": "equal",
+      "left": {
+        "source": "action",
+        "path": [
+          "params",
+          "ledger_day"
+        ]
+      },
+      "right": {
+        "source": "state",
+        "path": [
+          "projection_ledger_day"
+        ]
+      }
+    },
+    {
+      "id": "proposal-occurs-in-projection",
+      "op": "equal",
+      "left": {
+        "source": "action",
+        "path": [
+          "params",
+          "amount_minor"
+        ]
+      },
+      "right": {
+        "source": "state",
+        "path": [
+          "projected_daily_amounts_minor",
+          0
+        ]
+      }
+    },
+    {
+      "id": "within-transaction-ceiling",
+      "op": "bounds",
+      "value": {
+        "source": "action",
+        "path": [
+          "params",
+          "amount_minor"
+        ]
+      },
+      "minimum": {
+        "literal": 0
+      },
+      "maximum": {
+        "source": "state",
+        "path": [
+          "per_transaction_limit_minor"
+        ]
+      }
+    },
+    {
+      "id": "within-daily-ceiling",
+      "op": "aggregate",
+      "function": "sum",
+      "values": {
+        "source": "state",
+        "path": [
+          "projected_daily_amounts_minor"
+        ]
+      },
+      "maximum": {
+        "source": "state",
+        "path": [
+          "daily_limit_minor"
+        ]
+      }
+    }
+  ],
+  "postconditions": []
+}

@@ -1,6 +1,34 @@
+[package]
+name = "agentropy"
+version = "0.1.0-alpha.1"
+edition = "2024"
+license.workspace = true
+
 [workspace]
 members = []
 resolver = "3"
 
 [workspace.package]
 license = "Apache-2.0"
+
+[dependencies]
+base64 = "0.22"
+ed25519-dalek = "2.2"
+getrandom = "0.3"
+hex = "0.4"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+unicode-normalization = "0.1"
+wasmi = { version = "=2.0.5", default-features = false, features = ["std", "validate", "portable-dispatch"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+arithmetic_side_effects = "deny"

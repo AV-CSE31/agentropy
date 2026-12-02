@@ -1,0 +1,12 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentropy"
+version = "0.1.0a1"
+requires-python = ">=3.10"
+description = "Python client for the standalone Agentropy executable"
+
+[tool.setuptools]
+packages = ["agentropy"]

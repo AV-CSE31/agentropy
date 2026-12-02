@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "id": "balanced-ledger-batch",
+  "evidence": [],
+  "preconditions": [
+    {
+      "id": "debits-equal-credits",
+      "op": "conservation",
+      "inputs": [
+        {
+          "source": "action",
+          "path": [
+            "params",
+            "debits"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "source": "action",
+          "path": [
+            "params",
+            "credits"
+          ]
+        }
+      ]
+    }
+  ],
+  "postconditions": []
+}

@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "id": "settlement-postconditions",
+  "evidence": [],
+  "preconditions": [
+    {
+      "id": "matches-authorized-amount",
+      "op": "equal",
+      "left": {
+        "source": "action",
+        "path": [
+          "params",
+          "amount_minor"
+        ]
+      },
+      "right": {
+        "source": "state",
+        "path": [
+          "authorized_amount_minor"
+        ]
+      }
+    },
+    {
+      "id": "matches-authorized-currency",
+      "op": "equal",
+      "left": {
+        "source": "action",
+        "path": [
+          "params",
+          "currency"
+        ]
+      },
+      "right": {
+        "source": "state",
+        "path": [
+          "authorized_currency"
+        ]
+      }
+    }
+  ],
+  "postconditions": [
+    {
+      "id": "settled-status",
+      "op": "equal",
+      "left": {
+        "source": "outcome",
+        "path": [
+          "status"
+        ]
+      },
+      "right": {
+        "literal": "SETTLED"
+      }
+    },
+    {
+      "id": "settled-amount",
+      "op": "equal",
+      "left": {
+        "source": "outcome",
+        "path": [
+          "amount_minor"
+        ]
+      },
+      "right": {
+        "source": "action",
+        "path": [
+          "params",
+          "amount_minor"
+        ]
+      }
+    },
+    {
+      "id": "settled-currency",
+      "op": "equal",
+      "left": {
+        "source": "outcome",
+        "path": [
+          "currency"
+        ]
+      },
+      "right": {
+        "source": "action",
+        "path": [
+          "params",
+          "currency"
+        ]
+      }
+    },
+    {
+      "id": "settled-payee",
+      "op": "equal",
+      "left": {
+        "source": "outcome",
+        "path": [
+          "payee"
+        ]
+      },
+      "right": {
+        "source": "action",
+        "path": [
+          "params",
+          "payee"
+        ]
+      }
+    }
+  ]
+}

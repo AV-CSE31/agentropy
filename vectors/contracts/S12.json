@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "id": "committed-change-scope",
+  "evidence": [],
+  "preconditions": [
+    {
+      "id": "manifest-base",
+      "op": "equal",
+      "left": {
+        "source": "action",
+        "path": [
+          "params",
+          "base_revision"
+        ]
+      },
+      "right": {
+        "source": "state",
+        "path": [
+          "candidate_manifest",
+          "base_revision"
+        ]
+      }
+    },
+    {
+      "id": "manifest-head",
+      "op": "equal",
+      "left": {
+        "source": "action",
+        "path": [
+          "params",
+          "head_revision"
+        ]
+      },
+      "right": {
+        "source": "state",
+        "path": [
+          "candidate_manifest",
+          "head_revision"
+        ]
+      }
+    },
+    {
+      "id": "manifest-paths-declared",
+      "op": "subset",
+      "left": {
+        "source": "state",
+        "path": [
+          "candidate_manifest",
+          "changed_paths"
+        ]
+      },
+      "right": {
+        "source": "action",
+        "path": [
+          "params",
+          "declared_scope"
+        ]
+      }
+    }
+  ],
+  "postconditions": []
+}

@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "id": "transaction-ceiling",
+  "evidence": [],
+  "preconditions": [
+    {
+      "id": "within-transaction-ceiling",
+      "op": "bounds",
+      "value": {
+        "source": "action",
+        "path": [
+          "params",
+          "amount_minor"
+        ]
+      },
+      "minimum": {
+        "literal": 0
+      },
+      "maximum": {
+        "source": "state",
+        "path": [
+          "per_transaction_limit_minor"
+        ]
+      }
+    }
+  ],
+  "postconditions": []
+}

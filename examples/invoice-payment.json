@@ -1,0 +1,116 @@
+{
+  "action": {
+    "id": "invoice-payment-0142",
+    "kind": "invoice_payment",
+    "params": {
+      "invoice_id": "INV-2026-0142",
+      "vendor_id": "northstar-printing",
+      "currency": "USD",
+      "amount_minor": 731250
+    }
+  },
+  "snapshot": {
+    "state": {
+      "approved_vendor": "northstar-printing",
+      "remaining_budget_minor": 1800000
+    },
+    "contract": {
+      "version": 1,
+      "id": "invoice-payment",
+      "evidence": [
+        {"name": "invoice", "issuer": "accounts-payable", "max_age_seconds": 300}
+      ],
+      "preconditions": [
+        {
+          "id": "invoice-payment-only",
+          "op": "equal",
+          "left": {"source": "action", "path": ["kind"]},
+          "right": {"literal": "invoice_payment"}
+        },
+        {
+          "id": "approved-vendor",
+          "op": "equal",
+          "left": {"source": "action", "path": ["params", "vendor_id"]},
+          "right": {"source": "state", "path": ["approved_vendor"]}
+        },
+        {
+          "id": "signed-invoice-id",
+          "op": "equal",
+          "left": {"source": "action", "path": ["params", "invoice_id"]},
+          "right": {"source": "evidence", "path": ["invoice", "claims", "invoice_id"]}
+        },
+        {
+          "id": "signed-invoice-vendor",
+          "op": "equal",
+          "left": {"source": "action", "path": ["params", "vendor_id"]},
+          "right": {"source": "evidence", "path": ["invoice", "claims", "vendor_id"]}
+        },
+        {
+          "id": "signed-invoice-currency",
+          "op": "equal",
+          "left": {"source": "action", "path": ["params", "currency"]},
+          "right": {"source": "evidence", "path": ["invoice", "claims", "currency"]}
+        },
+        {
+          "id": "signed-invoice-amount",
+          "op": "equal",
+          "left": {"source": "action", "path": ["params", "amount_minor"]},
+          "right": {"source": "evidence", "path": ["invoice", "claims", "amount_minor"]}
+        },
+        {
+          "id": "within-budget",
+          "op": "bounds",
+          "value": {"source": "action", "path": ["params", "amount_minor"]},
+          "minimum": {"literal": 1},
+          "maximum": {"source": "state", "path": ["remaining_budget_minor"]}
+        }
+      ],
+      "postconditions": [
+        {
+          "id": "settled",
+          "op": "equal",
+          "left": {"source": "outcome", "path": ["status"]},
+          "right": {"literal": "settled"}
+        },
+        {
+          "id": "settled-invoice",
+          "op": "equal",
+          "left": {"source": "outcome", "path": ["invoice_id"]},
+          "right": {"source": "action", "path": ["params", "invoice_id"]}
+        },
+        {
+          "id": "settled-vendor",
+          "op": "equal",
+          "left": {"source": "outcome", "path": ["vendor_id"]},
+          "right": {"source": "action", "path": ["params", "vendor_id"]}
+        },
+        {
+          "id": "settled-currency",
+          "op": "equal",
+          "left": {"source": "outcome", "path": ["currency"]},
+          "right": {"source": "action", "path": ["params", "currency"]}
+        },
+        {
+          "id": "settled-amount",
+          "op": "equal",
+          "left": {"source": "outcome", "path": ["amount_minor"]},
+          "right": {"source": "action", "path": ["params", "amount_minor"]}
+        }
+      ]
+    }
+  },
+  "invoice_claims": {
+    "invoice_id": "INV-2026-0142",
+    "vendor_id": "northstar-printing",
+    "currency": "USD",
+    "amount_minor": 731250
+  },
+  "mock_outcome": {
+    "status": "settled",
+    "payment_id": "mock-transfer-0142",
+    "invoice_id": "INV-2026-0142",
+    "vendor_id": "northstar-printing",
+    "currency": "USD",
+    "amount_minor": 731250
+  }
+}

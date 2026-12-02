@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "id": "production-role",
+  "evidence": [],
+  "preconditions": [
+    {
+      "id": "scope-target",
+      "op": "equal",
+      "left": {
+        "source": "action",
+        "path": [
+          "params",
+          "target"
+        ]
+      },
+      "right": {
+        "literal": "production"
+      }
+    },
+    {
+      "id": "bind-actor",
+      "op": "equal",
+      "left": {
+        "source": "action",
+        "path": [
+          "params",
+          "agent"
+        ]
+      },
+      "right": {
+        "source": "state",
+        "path": [
+          "authenticated_agent"
+        ]
+      }
+    },
+    {
+      "id": "deployment-role-required",
+      "op": "subset",
+      "left": {
+        "literal": [
+          "deploy"
+        ]
+      },
+      "right": {
+        "source": "state",
+        "path": [
+          "authenticated_roles"
+        ]
+      }
+    }
+  ],
+  "postconditions": []
+}
