@@ -11,7 +11,7 @@ use crate::canonical::{encode, parse};
 use crate::signing::MAX_PAYLOAD_BYTES;
 use crate::{Claim, Error, PermitStore, Rail, Result};
 
-fn connect(path: &Path) -> Result<Connection> {
+pub(crate) fn connect(path: &Path) -> Result<Connection> {
     let connection = Connection::open(path).map_err(sqlite_error)?;
     connection
         .busy_timeout(Duration::from_secs(15))
@@ -22,11 +22,11 @@ fn connect(path: &Path) -> Result<Connection> {
     Ok(connection)
 }
 
-fn sqlite_error(error: rusqlite::Error) -> Error {
+pub(crate) fn sqlite_error(error: rusqlite::Error) -> Error {
     Error::new("SQLITE_ERROR", error.to_string())
 }
 
-fn lock(connection: &Mutex<Connection>) -> Result<MutexGuard<'_, Connection>> {
+pub(crate) fn lock(connection: &Mutex<Connection>) -> Result<MutexGuard<'_, Connection>> {
     connection
         .lock()
         .map_err(|_| Error::new("SQLITE_ERROR", "SQLite connection lock was poisoned"))

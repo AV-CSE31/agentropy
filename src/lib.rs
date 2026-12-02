@@ -2,6 +2,7 @@
 
 pub mod canonical;
 mod execution;
+pub mod gate;
 mod policy;
 pub mod protocol;
 pub mod signing;

@@ -1,2 +1,5 @@
 /policy/*.rego text eol=lf
 /policy/*.wasm binary
+/examples/gate/*.rego text eol=lf
+/comparisons/rego-engine/*.rego text eol=lf
+/comparisons/rego-engine/cases.jsonl text eol=lf
