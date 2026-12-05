@@ -175,6 +175,7 @@ fn expected_type(kind: &str) -> Result<&'static str> {
         "permit" => Ok("application/vnd.agentropy.permit.v1+json"),
         "receipt" => Ok("application/vnd.agentropy.receipt.v1+json"),
         "action" => Ok("application/vnd.agentropy.action.v1+json"),
+        "gate-approval" => Ok("application/vnd.agentropy.gate-approval.v1+json"),
         _ => Err(Error::new("ENVELOPE_TYPE", "unsupported DSSE payload kind")),
     }
 }

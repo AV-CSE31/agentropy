@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use agentropy::gate::{Gate, verify_action_receipt};
+use agentropy::gate::{EffectReport, FixtureRequest, Gate, sign_approval, verify_action_receipt};
 use agentropy::protocol::VerificationRequest;
 use agentropy::{
     Envelope, Error, Kernel, KernelConfig, MockRail, Result, Signer, SqliteStore, SystemClock,
@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
 const MAX_INPUT_READ: u64 = 1_048_577;
-const HELP: &str = "Agentropy correctness contracts\n\nUsage: agentropy <command> [--config PATH]\n\nPermit protocol: keygen, evidence, authorize, execute, revoke, verify\nAction gate:     gate, gate-approve, gate-release, gate-verify\n\nCommands accept one JSON object on stdin and print one JSON object.\nAuthorize, execute, revoke, gate, gate-approve and gate-release require a\ntrusted config file.\n";
+const HELP: &str = "Agentropy correctness contracts\n\nUsage: agentropy <command> [--config PATH]\n\nPermit protocol: keygen, evidence, authorize, execute, revoke, verify\nAction gate:     gate, gate-check, gate-confirm, gate-approve, gate-sign-approval,\ngate-review, gate-release, gate-verify, gate-decision-log, gate-test, gate-validate\n\nCommands accept one JSON object on stdin and print one JSON object.\nCommands that execute or load a configured binding require a trusted config file.\n";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -64,6 +64,55 @@ struct GateRequest {
     tool: String,
     principal: String,
     args: Value,
+    #[serde(default)]
+    isolate_replay: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GateCheck {
+    tool: String,
+    principal: String,
+    args: Value,
+    #[serde(default)]
+    advisory: bool,
+    #[serde(default)]
+    isolate_replay: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GateConfirmation {
+    intent: String,
+    effect: EffectReport,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GateApprovalSigning {
+    signer: Signer,
+    tool: String,
+    key: String,
+    challenge: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GateReview {
+    challenge: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GateDecisionLog {
+    #[serde(default)]
+    after: i64,
+    #[serde(default = "default_log_limit")]
+    limit: u32,
+}
+
+fn default_log_limit() -> u32 {
+    25
 }
 
 #[derive(Deserialize)]
@@ -71,7 +120,7 @@ struct GateRequest {
 struct GateApproval {
     tool: String,
     key: String,
-    approver: String,
+    approval: Envelope,
 }
 
 #[derive(Deserialize)]
@@ -200,18 +249,63 @@ fn command(name: &str, args: &[OsString], input: Value) -> Result<Value> {
         }
         "gate" => {
             let request: GateRequest = deserialize(input, "INVALID_REQUEST")?;
-            output(&Gate::from_file(configured_path(args)?)?.call(
+            output(
+                &Gate::from_file(configured_path(args)?)?.call_with_replay_isolation(
+                    &request.tool,
+                    &request.principal,
+                    &request.args,
+                    request.isolate_replay,
+                )?,
+            )
+        }
+        "gate-check" => {
+            let request: GateCheck = deserialize(input, "INVALID_REQUEST")?;
+            output(&Gate::from_file(configured_path(args)?)?.check(
                 &request.tool,
                 &request.principal,
                 &request.args,
+                request.advisory,
+                request.isolate_replay,
             )?)
+        }
+        "gate-confirm" => {
+            let request: GateConfirmation = deserialize(input, "INVALID_REQUEST")?;
+            output(
+                &Gate::from_file(configured_path(args)?)?
+                    .confirm(&request.intent, request.effect)?,
+            )
+        }
+        "gate-sign-approval" if args.is_empty() => {
+            let request: GateApprovalSigning = deserialize(input, "INVALID_REQUEST")?;
+            output(&sign_approval(
+                &request.signer,
+                &request.tool,
+                &request.key,
+                &request.challenge,
+            )?)
+        }
+        "gate-review" => {
+            let request: GateReview = deserialize(input, "INVALID_REQUEST")?;
+            Gate::from_file(configured_path(args)?)?.review(&request.challenge)
+        }
+        "gate-decision-log" => {
+            let request: GateDecisionLog = deserialize(input, "INVALID_REQUEST")?;
+            Gate::from_file(configured_path(args)?)?.decision_log(request.after, request.limit)
+        }
+        "gate-validate" => {
+            Gate::from_file(configured_path(args)?)?;
+            Ok(json!({"valid": true}))
+        }
+        "gate-test" => {
+            let request: FixtureRequest = deserialize(input, "INVALID_REQUEST")?;
+            output(&Gate::test_fixtures(configured_path(args)?, &request)?)
         }
         "gate-approve" => {
             let request: GateApproval = deserialize(input, "INVALID_REQUEST")?;
             let approved = Gate::from_file(configured_path(args)?)?.approve(
                 &request.tool,
                 &request.key,
-                &request.approver,
+                &request.approval,
             )?;
             Ok(json!({"approved": approved}))
         }
@@ -249,30 +343,39 @@ fn write_bytes(bytes: &[u8]) -> Result<()> {
         .map_err(|error| Error::new("OUTPUT_IO", error.to_string()))
 }
 
-fn run() -> Result<()> {
+fn run() -> Result<ExitCode> {
     let mut args = env::args_os().skip(1);
     let Some(operation) = args.next() else {
-        return write_bytes(HELP.as_bytes());
+        return write_bytes(HELP.as_bytes()).map(|()| ExitCode::SUCCESS);
     };
     let operation = operation
         .to_str()
         .ok_or_else(|| Error::new("USAGE", "command must be UTF-8"))?;
     let args: Vec<_> = args.collect();
     if args.is_empty() && matches!(operation, "--help" | "-h") {
-        return write_bytes(HELP.as_bytes());
+        return write_bytes(HELP.as_bytes()).map(|()| ExitCode::SUCCESS);
     }
     if args.is_empty() && matches!(operation, "--version" | "-V") {
-        return write_bytes(concat!("agentropy ", env!("CARGO_PKG_VERSION"), "\n").as_bytes());
+        return write_bytes(concat!("agentropy ", env!("CARGO_PKG_VERSION"), "\n").as_bytes())
+            .map(|()| ExitCode::SUCCESS);
     }
     let input = read_json(io::stdin().lock())?;
-    let mut bytes = canonical::encode(&command(operation, &args, input)?)?;
+    let result = command(operation, &args, input)?;
+    let failed_fixtures =
+        operation == "gate-test" && result.get("passed") == Some(&Value::Bool(false));
+    let mut bytes = canonical::encode(&result)?;
     bytes.push(b'\n');
-    write_bytes(&bytes)
+    write_bytes(&bytes)?;
+    Ok(if failed_fixtures {
+        ExitCode::from(2)
+    } else {
+        ExitCode::SUCCESS
+    })
 }
 
 fn main() -> ExitCode {
     match run() {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(status) => status,
         Err(error) => {
             let wire = json!({"error": {"code": error.code, "message": error.to_string()}});
             let _ = write_bytes(format!("{wire}\n").as_bytes());

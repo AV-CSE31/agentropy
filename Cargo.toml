@@ -16,7 +16,10 @@ base64 = "0.22"
 ed25519-dalek = "2.2"
 getrandom = "0.3"
 hex = "0.4"
-regorus = { version = "0.15", default-features = false, features = ["std", "arc"] }
+regorus = { version = "0.15", default-features = false, features = [
+    "arc", "base64", "base64url", "glob", "graph", "hex", "jsonpatch", "net",
+    "regex", "rvm", "semver", "std", "time",
+] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
