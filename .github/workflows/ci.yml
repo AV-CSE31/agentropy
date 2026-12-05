@@ -24,17 +24,25 @@ jobs:
         run: cargo test --locked
       - name: Lint Rust targets
         run: cargo clippy --locked --all-targets -- -D warnings
-      - name: Run the permit and gate examples with the Python SDK
+      - name: Exercise the gate, adapters, and examples
         shell: pwsh
         run: |
           cargo build --locked --bin agentropy
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m pip install ./python
+          python -m pip install "./python[mcp]"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $binary = if ($IsWindows) { 'target/debug/agentropy.exe' } else { 'target/debug/agentropy' }
           python examples/invoice_payment.py --binary $binary
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python examples/gate/run.py --binary $binary
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python examples/sql_guard/demo.py --binary $binary
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/gate_process_acceptance.py $binary
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:AGENTROPY_BIN = (Resolve-Path $binary).Path
+          $env:AGENTROPY_TEST_TCP = '1'
+          python -m unittest discover -s python/tests
           exit $LASTEXITCODE
 
   model:

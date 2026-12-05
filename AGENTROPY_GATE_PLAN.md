@@ -4,7 +4,10 @@ Revision 2, 2 December 2026. Replaces the scope of P04 to P07 in
 `AGENTROPY_PLAN.md`. Based on the audit of `AV-CSE31/agentropy` at `88826d8`,
 a review of current tools, and a two-domain spike.
 
-## Status
+## Status at M1
+
+This record describes the M1 milestone. See the [current gate specification](spec/gate.md)
+and [adapter setup](python/README.md) for the subsequent implementation.
 
 | Part | State |
 |---|---|

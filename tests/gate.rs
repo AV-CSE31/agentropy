@@ -9,8 +9,8 @@ use std::sync::{Arc, Barrier, Mutex};
 use std::thread;
 
 use agentropy::gate::{
-    Binding, Effect, Gate, GateConfig, Ledger, Outcome, Policy, Quota, Source, Status,
-    verify_action_receipt,
+    Binding, BindingOptions, Effect, Gate, GateConfig, Ledger, Outcome, Policy, Quota, Source,
+    Status, sign_approval, verify_action_receipt,
 };
 use agentropy::{Error, Result, Signer, TrustKeys};
 use serde_json::{Value, json};
@@ -213,6 +213,9 @@ struct Fixture {
     world: Arc<World>,
     gate: Arc<Gate>,
     signer: Signer,
+    approver: Signer,
+    requester: Signer,
+    challenges: Mutex<BTreeMap<String, String>>,
     now: Arc<AtomicI64>,
     _directory: tempfile::TempDir,
 }
@@ -226,16 +229,32 @@ fn fixture() -> Result<Fixture> {
         let now = Arc::clone(&now);
         Arc::new(move || Ok(now.load(Ordering::SeqCst)))
     };
-    let gate = Gate::new(GateConfig {
-        bindings: vec![payments(&world)?, deployments(&world)?],
-        ledger: Arc::new(Ledger::open(directory.path().join("gate.sqlite"))?),
-        clock,
-        receipt_signer: signer.clone(),
-    })?;
+    let approver = Signer::generate("meera")?;
+    let requester = Signer::generate("agent")?;
+    let options = BindingOptions {
+        approver_keys: BTreeMap::from([
+            ("meera".to_owned(), approver.public_key().to_owned()),
+            ("agent".to_owned(), requester.public_key().to_owned()),
+        ]),
+        ..BindingOptions::default()
+    };
+    let gate = Gate::with_options(
+        GateConfig {
+            bindings: vec![payments(&world)?, deployments(&world)?],
+            ledger: Arc::new(Ledger::open(directory.path().join("gate.sqlite"))?),
+            clock,
+            receipt_signer: signer.clone(),
+        },
+        BTreeMap::from([("pay_invoice".to_owned(), options)]),
+        false,
+    )?;
     Ok(Fixture {
         world,
         gate: Arc::new(gate),
         signer,
+        approver,
+        requester,
+        challenges: Mutex::new(BTreeMap::new()),
         now,
         _directory: directory,
     })
@@ -247,8 +266,13 @@ fn payment(invoice: &str, amount: i64) -> Value {
 
 impl Fixture {
     fn pay(&self, who: &str, invoice: &str, amount: i64) -> Result<Outcome> {
-        self.gate
-            .call("pay_invoice", who, &payment(invoice, amount))
+        let outcome = self
+            .gate
+            .call("pay_invoice", who, &payment(invoice, amount))?;
+        if let Some(challenge) = &outcome.challenge {
+            guard(&self.challenges)?.insert(invoice.to_owned(), challenge.clone());
+        }
+        Ok(outcome)
     }
 
     fn ship(&self, digest: &str) -> Result<Outcome> {
@@ -257,8 +281,16 @@ impl Fixture {
     }
 
     fn approve_payment(&self, invoice: &str) -> Result<bool> {
-        self.gate
-            .approve("pay_invoice", &format!("[\"{invoice}\"]"), "meera")
+        self.approve_as(invoice, &self.approver)
+    }
+
+    fn approve_as(&self, invoice: &str, signer: &Signer) -> Result<bool> {
+        let Some(challenge) = guard(&self.challenges)?.get(invoice).cloned() else {
+            return Ok(false);
+        };
+        let key = format!("[\"{invoice}\"]");
+        let approval = sign_approval(signer, "pay_invoice", &key, &challenge)?;
+        self.gate.approve("pay_invoice", &key, &approval)
     }
 
     fn payments(&self) -> usize {
@@ -474,9 +506,66 @@ fn negation_and_approver_separation_are_ordinary_policy() -> Result<()> {
     assert_eq!(f.pay("agent", "INV-0142", 731_250)?.status, Status::Held);
 
     // The requester cannot lift their own hold.
-    assert!(f.gate.approve("pay_invoice", "[\"INV-0142\"]", "agent")?);
+    assert!(!f.approve_as("INV-0142", &f.requester)?);
     assert_eq!(f.pay("agent", "INV-0142", 731_250)?.status, Status::Held);
     assert_eq!(f.payments(), 0);
+    Ok(())
+}
+
+#[test]
+fn an_approval_expiring_during_fact_collection_cannot_authorize() -> Result<()> {
+    let directory = tempfile::tempdir().map_err(test_error)?;
+    let world = World::new()?;
+    let approver = Signer::generate("meera")?;
+    let now = Arc::new(AtomicI64::new(1_800_000_000));
+    let advance = Arc::new(AtomicBool::new(false));
+    let mut binding = payments(&world)?;
+    let fact_time = Arc::clone(&now);
+    let advance_during_read = Arc::clone(&advance);
+    binding.facts.insert(
+        "slow-source".to_owned(),
+        source(move |_| {
+            if advance_during_read.swap(false, Ordering::SeqCst) {
+                fact_time.fetch_add(901, Ordering::SeqCst);
+            }
+            Ok(Value::Bool(true))
+        }),
+    );
+    let gate = Gate::with_options(
+        GateConfig {
+            bindings: vec![binding],
+            ledger: Arc::new(Ledger::open(directory.path().join("gate.sqlite"))?),
+            clock: Arc::new(move || Ok(now.load(Ordering::SeqCst))),
+            receipt_signer: Signer::generate("gate-test")?,
+        },
+        BTreeMap::from([(
+            "pay_invoice".to_owned(),
+            BindingOptions {
+                approver_keys: BTreeMap::from([(
+                    "meera".to_owned(),
+                    approver.public_key().to_owned(),
+                )]),
+                ..BindingOptions::default()
+            },
+        )]),
+        false,
+    )?;
+    let args = payment("INV-0142", 731_250);
+    let held = gate.call("pay_invoice", "agent", &args)?;
+    assert_eq!(held.status, Status::Held);
+    let challenge = held
+        .challenge
+        .as_deref()
+        .ok_or_else(|| test_error("missing approval challenge"))?;
+    let approval = sign_approval(&approver, "pay_invoice", &held.key, challenge)?;
+    assert!(gate.approve("pay_invoice", &held.key, &approval)?);
+
+    advance.store(true, Ordering::SeqCst);
+    let expired = gate.call("pay_invoice", "agent", &args)?;
+    assert_eq!(expired.status, Status::Held);
+    assert_ne!(expired.challenge, held.challenge);
+    assert_eq!(world.payments.load(Ordering::SeqCst), 0);
+    assert!(!gate.approve("pay_invoice", &held.key, &approval)?);
     Ok(())
 }
 
@@ -672,6 +761,26 @@ fn concurrent_calls_for_different_keys_cannot_overrun_the_budget() -> Result<()>
 fn a_policy_that_proves_nothing_cannot_allow_anything() -> Result<()> {
     let world = World::new()?;
     let directory = tempfile::tempdir().map_err(test_error)?;
+    let build = |policy: &str| {
+        Gate::new(GateConfig {
+            bindings: vec![Binding {
+                policy: Policy::compile("broken", policy)?,
+                ..payments(&world)?
+            }],
+            ledger: Arc::new(Ledger::open(directory.path().join("gate.sqlite"))?),
+            clock: Arc::new(|| Ok(1_800_000_000)),
+            receipt_signer: Signer::generate("gate-test")?,
+        })
+    };
+    for policy in [
+        "package gate\npre := {\"required\": [\"x\"], \"passed\": [\"x\"]}",
+        "package gate\npost := {\"required\": [\"x\"], \"passed\": [\"x\"]}",
+    ] {
+        assert_eq!(
+            build(policy).err().map(|error| error.code),
+            Some("INVALID_POLICY")
+        );
+    }
     for (policy, code) in [
         (
             "package gate\npre := {\"required\": [], \"passed\": []}",
@@ -685,25 +794,12 @@ fn a_policy_that_proves_nothing_cannot_allow_anything() -> Result<()> {
             "package gate\nimport rego.v1\npre := true if input.nothing",
             "POLICY_RESULT",
         ),
-        // A policy with no `pre` rule at all.
-        (
-            "package gate\npost := {\"required\": [\"x\"], \"passed\": [\"x\"]}",
-            "POLICY_RUNTIME",
-        ),
         (
             "package gate\nimport rego.v1\npre := {\"required\": [\"x\"], \"passed\": p}\np contains \"x\" if input.args.amount_minor + \"1\" > 0",
             "POLICY_RUNTIME",
         ),
     ] {
-        let gate = Gate::new(GateConfig {
-            bindings: vec![Binding {
-                policy: Policy::compile("broken", policy)?,
-                ..payments(&world)?
-            }],
-            ledger: Arc::new(Ledger::open(directory.path().join("gate.sqlite"))?),
-            clock: Arc::new(|| Ok(1_800_000_000)),
-            receipt_signer: Signer::generate("gate-test")?,
-        })?;
+        let gate = build(&format!("{policy}\npost := pre"))?;
         assert_eq!(
             gate.call("pay_invoice", "agent", &payment("INV-0999", 500))
                 .err()
@@ -793,7 +889,7 @@ fn malformed_requests_and_unknown_tools_run_nothing() -> Result<()> {
 mod commands {
     use std::time::Duration;
 
-    use agentropy::gate::{CommandLine, Source};
+    use agentropy::gate::{BindingOptions, CommandLine, Source, sign_approval};
     use serde_json::json;
 
     use super::Result;

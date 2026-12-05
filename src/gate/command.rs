@@ -11,7 +11,7 @@ use serde_json::Value;
 use crate::canonical::{MAX_BYTES, encode, parse};
 use crate::{Error, Result};
 
-use super::{Effect, Source};
+use super::{Effect, EffectReport, Source};
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_TIMEOUT: Duration = Duration::from_secs(600);
@@ -19,9 +19,8 @@ const POLL: Duration = Duration::from_millis(5);
 
 /// Runs `argv` with the request as JSON on standard input.
 ///
-/// As a source, standard output must be one JSON value. As an effect, a zero
-/// exit status means the effect was accepted. A non-zero status, a timeout or
-/// unparseable output is a failure, never a default value.
+/// As a source, standard output must be one JSON value. A successful effect
+/// command can explicitly report that it rolled back or declined the effect.
 pub struct CommandLine {
     argv: Vec<String>,
     timeout: Duration,
@@ -106,5 +105,20 @@ impl Source for CommandLine {
 impl Effect for CommandLine {
     fn run(&self, request: &Value) -> Result<()> {
         CommandLine::run(self, request).map(|_| ())
+    }
+
+    fn run_attempt(&self, request: &Value) -> Result<EffectReport> {
+        let output = CommandLine::run(self, request)?;
+        let reported = parse(&output).ok().and_then(|value| {
+            value
+                .get("outcome")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        });
+        Ok(match reported.as_deref() {
+            Some("no_effect") => EffectReport::NoEffect,
+            Some("unknown") => EffectReport::Unknown,
+            _ => EffectReport::Succeeded,
+        })
     }
 }

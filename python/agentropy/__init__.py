@@ -108,23 +108,64 @@ class Agentropy:
         )
 
     def gate_call(
-        self, *, config: PathLike, tool: str, principal: str, args: Object
+        self, *, config: PathLike, tool: str, principal: str, args: Object,
+        isolate_replay: bool = False,
     ) -> dict[str, Any]:
         """Check a proposed tool call and, if every required check passes, run it once.
 
-        The result's status is DENIED, HELD, VERIFIED, VIOLATED, or UNKNOWN.
+        A shadow binding evaluates and records its decision without execution.
         """
+        request = {"tool": tool, "principal": principal, "args": args}
+        if isolate_replay:
+            request["isolate_replay"] = True
+        return self._call("gate", request, config=config)
+
+    def gate_check(
+        self, *, config: PathLike, tool: str, principal: str, args: Object,
+        advisory: bool = False,
+        isolate_replay: bool = False,
+    ) -> dict[str, Any]:
+        """Evaluate a proposal and reserve a fresh execution unless in advisory mode."""
+        return self._call("gate-check", {
+            "tool": tool, "principal": principal, "args": args,
+            "advisory": advisory, "isolate_replay": isolate_replay,
+        }, config=config)
+
+    def gate_confirm(self, *, config: PathLike, intent: str, effect: str) -> dict[str, Any]:
+        """Confirm a trusted executor result through the configured observer."""
+        return self._call("gate-confirm", {"intent": intent, "effect": effect}, config=config)
+
+    def gate_sign_approval(
+        self, *, signer: Object, tool: str, key: str, challenge: str,
+    ) -> dict[str, Any]:
+        """Sign a pending review challenge with the approver's private key."""
         return self._call(
-            "gate", {"tool": tool, "principal": principal, "args": args}, config=config
+            "gate-sign-approval",
+            {"signer": signer, "tool": tool, "key": key, "challenge": challenge},
         )
 
     def gate_approve(
-        self, *, config: PathLike, tool: str, key: str, approver: str
-    ) -> dict[str, Any]:
-        """Approve the request the gate is holding for a key."""
+        self, *, config: PathLike, tool: str, key: str, approval: Object,
+    ) -> bool:
+        """Submit an approver's signed authorization for one pending review."""
         return self._call(
-            "gate-approve", {"tool": tool, "key": key, "approver": approver}, config=config
-        )
+            "gate-approve", {"tool": tool, "key": key, "approval": approval}, config=config,
+        )["approved"]
+
+    def gate_review(self, *, config: PathLike, challenge: str) -> dict[str, Any]:
+        """Read a pending request for an authorized approver."""
+        return self._call("gate-review", {"challenge": challenge}, config=config)
+
+    def gate_validate(self, *, config: PathLike) -> dict[str, Any]:
+        """Load binding configuration and validate policy entry points."""
+        return self._call("gate-validate", {}, config=config)
+
+    def gate_decision_log(
+        self, *, config: PathLike, after: int = 0, limit: int = 25,
+    ) -> dict[str, Any]:
+        """Read a page of recorded preflight decisions."""
+        return self._call("gate-decision-log", {"after": after, "limit": limit}, config=config)
+
 
     def gate_release(self, *, config: PathLike, tool: str, key: str) -> dict[str, Any]:
         """Free a key stuck in UNKNOWN after establishing that its effect did not happen."""

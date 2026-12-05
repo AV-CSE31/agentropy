@@ -24,9 +24,9 @@ use crate::{Clock, Error, Result, SystemClock, identifier};
 
 pub use command::CommandLine;
 pub use ledger::Ledger;
-pub use policy::{Checks, Policy};
+pub use policy::{Checks, FixtureReport, FixtureRequest, Policy};
 
-use ledger::{Claimed, Entry, PENDING, Row, UNKNOWN, VERIFIED, VIOLATED};
+use ledger::{Claimed, Entry, PENDING, REJECTED, Row, UNKNOWN, VERIFIED, VIOLATED};
 
 const MAX_FACTS: usize = 32;
 const MAX_KEY_BYTES: usize = 512;
@@ -47,10 +47,13 @@ where
     }
 }
 
-/// The real action. The request carries `key`, which the effect must pass on
-/// as its idempotency key.
+/// The real action. Forward `execution_key` as the downstream idempotency key.
 pub trait Effect: Send + Sync {
     fn run(&self, request: &Value) -> Result<()>;
+
+    fn run_attempt(&self, request: &Value) -> Result<EffectReport> {
+        self.run(request).map(|()| EffectReport::Succeeded)
+    }
 }
 
 impl<F> Effect for F
@@ -92,6 +95,9 @@ pub struct Binding {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Status {
+    Allowed,
+    Rejected,
+    Shadow,
     /// A required check was not proven. Nothing ran.
     Denied,
     /// The policy asks for a human approval. Nothing ran.
@@ -121,6 +127,148 @@ pub struct Outcome {
     pub receipt: Option<Envelope>,
     /// True when this is the stored result of an earlier call with the same key.
     pub replayed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub challenge: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<Status>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum EffectReport {
+    Succeeded,
+    Unknown,
+    NoEffect,
+}
+
+impl EffectReport {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Succeeded => "ok",
+            Self::Unknown => "error",
+            Self::NoEffect => "no_effect",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+pub enum KeyLifecycle {
+    #[default]
+    OnceEver,
+    OncePerWindow {
+        seconds: i64,
+    },
+    RetryFailed,
+}
+
+impl KeyLifecycle {
+    fn reopens(self, row: &Row, now: i64) -> bool {
+        if row.status == "released" {
+            return true;
+        }
+        match self {
+            Self::OnceEver => false,
+            Self::OncePerWindow { seconds } => {
+                row.result.is_some() && now.saturating_sub(row.created_at) >= seconds
+            }
+            Self::RetryFailed => matches!(row.status.as_str(), REJECTED | VIOLATED),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct BindingOptions {
+    pub key_lifecycle: KeyLifecycle,
+    pub approver_keys: TrustKeys,
+    pub external_effect: bool,
+}
+
+impl Outcome {
+    fn new(status: Status, key: &str, reason: &str) -> Self {
+        Self {
+            status,
+            key: key.to_owned(),
+            reason: reason.to_owned(),
+            checks: Vec::new(),
+            unavailable: BTreeMap::new(),
+            receipt: None,
+            replayed: false,
+            intent: None,
+            request: None,
+            challenge: None,
+            decision: None,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Approval {
+    tool: String,
+    key: String,
+    challenge: String,
+    approver: String,
+}
+
+pub fn sign_approval(signer: &Signer, tool: &str, key: &str, challenge: &str) -> Result<Envelope> {
+    if !valid_token(challenge) || !identifier(tool) || key.len() > MAX_KEY_BYTES {
+        return Err(Error::new(
+            "APPROVAL_BINDING",
+            "invalid tool, key or challenge",
+        ));
+    }
+    sign(
+        signer,
+        "gate-approval",
+        &json!({
+            "tool": tool, "key": key, "challenge": challenge, "approver": signer.id(),
+        }),
+    )
+}
+
+fn random_token() -> Result<String> {
+    let mut bytes = [0_u8; 32];
+    getrandom::fill(&mut bytes).map_err(|error| Error::new("RANDOM", error.to_string()))?;
+    Ok(hex::encode(bytes))
+}
+
+fn valid_token(token: &str) -> bool {
+    token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+type Facts = (
+    Map<String, Value>,
+    Map<String, Value>,
+    BTreeMap<String, String>,
+);
+
+fn fetch_facts(binding: &Binding, request: &Value) -> Facts {
+    let mut facts = Map::new();
+    let mut fact_digests = Map::new();
+    let mut unavailable = BTreeMap::new();
+    for (name, source) in &binding.facts {
+        match source
+            .read(request)
+            .and_then(|fact| normalize(&fact))
+            .and_then(|fact| {
+                let fingerprint = digest("gate-fact", &fact)?;
+                Ok((fact, fingerprint))
+            }) {
+            Ok((fact, fingerprint)) => {
+                fact_digests.insert(name.clone(), Value::String(fingerprint));
+                facts.insert(name.clone(), fact);
+            }
+            Err(error) => {
+                unavailable.insert(name.clone(), error.code.to_owned());
+            }
+        }
+    }
+    (facts, fact_digests, unavailable)
 }
 
 pub struct GateConfig {
@@ -132,6 +280,8 @@ pub struct GateConfig {
 
 pub struct Gate {
     bindings: BTreeMap<String, Binding>,
+    options: BTreeMap<String, BindingOptions>,
+    shadow: bool,
     ledger: Arc<Ledger>,
     clock: Arc<dyn Clock>,
     receipt_signer: Signer,
@@ -187,6 +337,14 @@ fn wire<T: Serialize>(value: &T) -> Result<Vec<u8>> {
 
 impl Gate {
     pub fn new(config: GateConfig) -> Result<Self> {
+        Self::with_options(config, BTreeMap::new(), false)
+    }
+
+    pub fn with_options(
+        config: GateConfig,
+        options: BTreeMap<String, BindingOptions>,
+        shadow: bool,
+    ) -> Result<Self> {
         // Fail at start-up, before any effect, if the signer cannot sign.
         sign(&config.receipt_signer, "action", &json!({"probe": true}))?;
         let mut bindings = BTreeMap::new();
@@ -206,10 +364,18 @@ impl Gate {
             if bindings.contains_key(&binding.tool) {
                 return Err(invalid("two bindings name the same tool"));
             }
+            binding.policy.validate_binding()?;
             bindings.insert(binding.tool.clone(), binding);
+        }
+        if options.iter().any(|(tool, option)| {
+            !bindings.contains_key(tool) || matches!(option.key_lifecycle, KeyLifecycle::OncePerWindow { seconds } if seconds <= 0)
+        }) {
+            return Err(invalid("invalid key lifecycle or unknown tool options"));
         }
         Ok(Self {
             bindings,
+            options,
+            shadow,
             ledger: config.ledger,
             clock: config.clock,
             receipt_signer: config.receipt_signer,
@@ -222,134 +388,194 @@ impl Gate {
             .ok_or_else(|| Error::new("UNKNOWN_TOOL", "no binding for this tool"))
     }
 
-    /// Check a proposed tool call and, if every required check is proven,
-    /// run it once and confirm the result.
-    ///
-    /// `principal` is taken as given. Authenticating the caller is the job of
-    /// whatever exposes the gate.
-    pub fn call(&self, tool: &str, principal: &str, args: &Value) -> Result<Outcome> {
+    /// Check and reserve a call, or evaluate it without reserving in advisory mode.
+    /// The intent is private to the credential-holding executor.
+    pub fn check(
+        &self,
+        tool: &str,
+        principal: &str,
+        args: &Value,
+        advisory: bool,
+        isolate_replay: bool,
+    ) -> Result<Outcome> {
         let binding = self.binding(tool)?;
+        let options = self.options.get(tool).cloned().unwrap_or_default();
         let args = normalize(args)?;
         if !identifier(principal) || !args.is_object() {
             return Err(Error::new(
                 "INVALID_REQUEST",
-                "expected a principal identifier and an object of arguments",
+                "expected a principal identifier and argument object",
             ));
         }
         let key = selected(&args, &binding.key, "KEY_UNRESOLVED")?;
         let args_digest = digest("gate-args", &args)?;
+        let owner = isolate_replay.then_some(principal);
         let request = json!({"tool": tool, "principal": principal, "args": args, "key": key});
-
-        // A key that is already claimed is answered from the ledger or by
-        // confirmation alone. It never reads facts and never runs the effect.
-        if let Some(row) = self.ledger.find(tool, &key)? {
-            return self.existing(binding, &key, &args_digest, &row);
-        }
-
-        let mut facts = Map::new();
-        let mut fact_digests = Map::new();
-        let mut unavailable = BTreeMap::new();
-        for (name, source) in &binding.facts {
-            match source.read(&request).and_then(|fact| normalize(&fact)) {
-                Ok(fact) => {
-                    fact_digests.insert(name.clone(), Value::String(digest("gate-fact", &fact)?));
-                    facts.insert(name.clone(), fact);
-                }
-                Err(error) => {
-                    unavailable.insert(name.clone(), error.code.to_owned());
-                }
-            }
-        }
-
-        let scope = selected(&args, &binding.quota.scope, "SCOPE_UNRESOLVED")?;
-        let amount = match &binding.quota.amount {
-            None => 1,
-            Some(path) => resolve(&args, path)
-                .and_then(Value::as_i64)
-                .filter(|amount| *amount >= 0)
-                .ok_or_else(|| {
-                    Error::new("AMOUNT_UNRESOLVED", "arguments lack a non-negative amount")
-                })?,
+        let mode = if self.shadow {
+            "shadow"
+        } else if advisory {
+            "advisory"
+        } else {
+            "enforce"
         };
-
+        let log = |outcome: &Outcome, now: i64| {
+            wire(&json!({
+                "mode": mode, "tool": tool, "principal": principal, "key": key,
+                "args_digest": args_digest, "status": outcome.decision.unwrap_or(outcome.status),
+                "reason": outcome.reason, "checks": outcome.checks, "unavailable": outcome.unavailable,
+                "replayed": outcome.replayed, "at": now,
+            }))
+        };
+        let mut inputs = None;
         for _ in 0..CLAIM_ATTEMPTS {
             let now = self.clock.now()?;
+            let prior = self.ledger.latest(tool, &key)?;
+            let active = prior
+                .as_ref()
+                .filter(|row| !options.key_lifecycle.reopens(row, now));
+            if !self.shadow
+                && let Some(row) = active
+            {
+                let outcome = self.existing(binding, &args_digest, row, owner, !advisory)?;
+                self.ledger.log(&log(&outcome, now)?)?;
+                return Ok(outcome);
+            }
+            let scope = selected(&args, &binding.quota.scope, "SCOPE_UNRESOLVED")?;
+            let amount = match &binding.quota.amount {
+                None => 1,
+                Some(path) => resolve(&args, path)
+                    .and_then(Value::as_i64)
+                    .filter(|amount| *amount >= 0)
+                    .ok_or_else(|| {
+                        Error::new("AMOUNT_UNRESOLVED", "expected a non-negative amount")
+                    })?,
+            };
+            let Some((facts, fact_digests, unavailable)) = &inputs else {
+                inputs = Some(fetch_facts(binding, &request));
+                // Read the clock and ledger again after commands that can block.
+                continue;
+            };
             let since = binding
                 .quota
                 .window_seconds
                 .map_or(i64::MIN, |window| now.saturating_sub(window));
             let totals = self.ledger.totals(tool, &scope, since)?;
-            let approved_by = self.ledger.approval(tool, &key, &args_digest)?;
+            let reviewed = self
+                .ledger
+                .review(tool, &key, &args_digest, principal, now)?;
+            let approved_by = reviewed
+                .as_ref()
+                .and_then(|review| review.approved_by.as_deref());
             let mut input = json!({
-                "tool": tool,
-                "principal": principal,
-                "args": args,
-                "facts": facts,
+                "tool": tool, "principal": principal, "args": args, "facts": facts,
                 "unavailable": unavailable.keys().collect::<Vec<_>>(),
-                "ledger": {"used": totals.used, "count": totals.count},
-                "now": now,
+                "ledger": {"used": totals.used, "count": totals.count}, "now": now,
             });
-            // `approval` is absent, not null, until someone approves: in Rego
-            // `not input.approval` is false for a null value.
-            if let (Some(by), Some(fields)) = (&approved_by, input.as_object_mut()) {
+            if let (Some(by), Some(fields)) = (approved_by, input.as_object_mut()) {
                 fields.insert("approval".to_owned(), json!({"by": by}));
             }
-            let pre = binding.policy.checks("pre", &input)?;
+            let pre = match binding.policy.checks("pre", &input) {
+                Ok(pre) => pre,
+                Err(error) => {
+                    let outcome = Outcome::new(Status::Denied, &key, error.code);
+                    self.ledger.log(&log(&outcome, now)?)?;
+                    return Err(error);
+                }
+            };
             let unmet = pre.unmet();
-            if !unmet.is_empty() {
-                return Ok(Outcome {
-                    status: Status::Denied,
-                    key,
-                    reason: "CHECKS_UNMET".to_owned(),
+            let mut outcome = if !unmet.is_empty() {
+                Outcome {
                     checks: unmet,
-                    unavailable,
-                    receipt: None,
-                    replayed: false,
-                });
-            }
-            if !pre.hold.is_empty() {
-                self.ledger.hold(tool, &key, &args_digest, principal, now)?;
-                return Ok(Outcome {
-                    status: Status::Held,
-                    key,
-                    reason: "APPROVAL_REQUIRED".to_owned(),
+                    ..Outcome::new(Status::Denied, &key, "CHECKS_UNMET")
+                }
+            } else if !pre.hold.is_empty() {
+                Outcome {
                     checks: pre.hold,
-                    unavailable,
-                    receipt: None,
-                    replayed: false,
-                });
+                    ..Outcome::new(Status::Held, &key, "APPROVAL_REQUIRED")
+                }
+            } else {
+                Outcome::new(Status::Allowed, &key, "CHECKS_PASSED")
+            };
+            outcome.unavailable.clone_from(unavailable);
+            if self.shadow {
+                if let Some(row) = active {
+                    outcome = self.existing(binding, &args_digest, row, owner, false)?;
+                    outcome.receipt = None;
+                }
+                outcome.decision = Some(outcome.status);
+                outcome.status = Status::Shadow;
+                self.ledger.log(&log(&outcome, now)?)?;
+                return Ok(outcome);
+            }
+            if advisory || outcome.status == Status::Denied {
+                self.ledger.log(&log(&outcome, now)?)?;
+                return Ok(outcome);
+            }
+            let claim_at = self.clock.now()?;
+            if approved_by.is_some()
+                && reviewed
+                    .as_ref()
+                    .is_some_and(|review| review.expires_at <= claim_at)
+            {
+                continue;
+            }
+            let claim_since = binding
+                .quota
+                .window_seconds
+                .map_or(i64::MIN, |window| claim_at.saturating_sub(window));
+            let intent = random_token()?;
+            let mut persisted_request = request.clone();
+            if let Some(fields) = persisted_request.as_object_mut() {
+                let execution_key = if prior.is_none() {
+                    key.clone()
+                } else {
+                    digest("gate-execution", &json!(intent))?
+                };
+                fields.insert("execution_key".to_owned(), json!(execution_key));
             }
             let decision = json!({
-                "principal": principal,
-                "args_digest": args_digest,
-                "facts": fact_digests,
-                "unavailable": unavailable,
-                "required": pre.required,
-                "passed": pre.passed,
-                "ledger": {"used": totals.used, "count": totals.count},
-                "approved_by": approved_by,
+                "principal": principal, "args_digest": args_digest, "facts": fact_digests,
+                "unavailable": unavailable, "required": pre.required, "passed": pre.passed,
+                "ledger": {"used": totals.used, "count": totals.count}, "approved_by": approved_by,
                 "decided_at": now,
             });
             let entry = Entry {
+                intent: &intent,
                 tool,
                 key: &key,
                 args_digest: &args_digest,
                 principal,
                 scope: &scope,
                 amount,
-                now,
-                request: &encode(&request)?,
+                now: claim_at,
+                request: &encode(&persisted_request)?,
                 decision: &encode(&decision)?,
             };
-            match self.ledger.claim(&entry, totals, since)? {
-                Claimed::Stale => {}
-                Claimed::Existing(row) => {
-                    return self.existing(binding, &key, &args_digest, &row);
+            if outcome.status == Status::Held {
+                if let Some(challenge) = self.ledger.hold(
+                    &entry,
+                    prior.as_ref(),
+                    claim_at.saturating_add(900),
+                    &log(&outcome, now)?,
+                )? {
+                    outcome.challenge = Some(challenge);
+                    return Ok(outcome);
                 }
+                continue;
+            }
+            match self.ledger.claim(
+                &entry,
+                prior.as_ref(),
+                totals,
+                claim_since,
+                approved_by,
+                &log(&outcome, now)?,
+            )? {
+                Claimed::Stale => {}
                 Claimed::New => {
-                    let effect = binding.effect.run(&request);
-                    let label = if effect.is_ok() { "ok" } else { "error" };
-                    return self.settle(binding, &key, &request, &decision, label);
+                    outcome.intent = Some(intent);
+                    outcome.request = Some(persisted_request);
+                    return Ok(outcome);
                 }
             }
         }
@@ -359,68 +585,150 @@ impl Gate {
         ))
     }
 
-    /// Answer a call whose key is already claimed.
+    pub fn call(&self, tool: &str, principal: &str, args: &Value) -> Result<Outcome> {
+        self.call_with_replay_isolation(tool, principal, args, false)
+    }
+
+    /// Use replay isolation when the caller identity was established by a trusted adapter.
+    pub fn call_with_replay_isolation(
+        &self,
+        tool: &str,
+        principal: &str,
+        args: &Value,
+        isolate_replay: bool,
+    ) -> Result<Outcome> {
+        let binding = self.binding(tool)?;
+        if !self.shadow
+            && self
+                .options
+                .get(tool)
+                .is_some_and(|options| options.external_effect)
+        {
+            return Err(Error::new(
+                "NO_LOCAL_EFFECT",
+                "use a configured execution adapter",
+            ));
+        }
+        let outcome = self.check(tool, principal, args, false, isolate_replay)?;
+        if let (Some(intent), Some(request)) = (&outcome.intent, &outcome.request) {
+            let effect = binding
+                .effect
+                .run_attempt(request)
+                .unwrap_or(EffectReport::Unknown);
+            return self.confirm(intent, effect);
+        }
+        Ok(outcome)
+    }
+
+    /// Settle a reservation through the configured authoritative observer.
+    pub fn confirm(&self, intent: &str, effect: EffectReport) -> Result<Outcome> {
+        if self.shadow {
+            return Err(Error::new(
+                "SHADOW_MODE",
+                "shadow mode cannot settle an effect",
+            ));
+        }
+        if !valid_token(intent) {
+            return Err(Error::new(
+                "INVALID_INTENT",
+                "expected a gate-issued intent",
+            ));
+        }
+        let row = self
+            .ledger
+            .lookup(intent)?
+            .filter(|row| row.status != "released")
+            .ok_or_else(|| Error::new("INVALID_INTENT", "no live or settled reservation"))?;
+        if let Some(result) = &row.result {
+            return Ok(Outcome {
+                replayed: true,
+                ..stored(result)?
+            });
+        }
+        self.settle(self.binding(&row.tool)?, &row, effect, false)
+    }
+
     fn existing(
         &self,
         binding: &Binding,
-        key: &str,
         args_digest: &str,
         row: &Row,
+        owner: Option<&str>,
+        recover: bool,
     ) -> Result<Outcome> {
-        if row.args_digest != args_digest {
-            return Ok(Outcome {
-                status: Status::Denied,
-                key: key.to_owned(),
-                reason: "KEY_CONFLICT".to_owned(),
-                checks: Vec::new(),
-                unavailable: BTreeMap::new(),
-                receipt: None,
-                replayed: false,
-            });
+        if row.args_digest != args_digest
+            || owner.is_some_and(|principal| principal != row.principal)
+        {
+            return Ok(Outcome::new(Status::Denied, &row.key, "KEY_CONFLICT"));
         }
         if let Some(result) = &row.result {
-            let mut outcome: Outcome = stored(result)?;
-            outcome.replayed = true;
-            return Ok(outcome);
+            return Ok(Outcome {
+                replayed: true,
+                ..stored(result)?
+            });
         }
         if row.status != PENDING && row.status != UNKNOWN {
             return Err(Error::new("LEDGER_STATE", "final action has no result"));
         }
-        let request = parse(&row.request)?;
-        let decision = parse(&row.decision)?;
-        self.settle(binding, key, &request, &decision, "recovered")
+        if recover {
+            self.settle(binding, row, EffectReport::Unknown, true)
+        } else {
+            Ok(Outcome {
+                replayed: true,
+                ..Outcome::new(Status::Unknown, &row.key, "KEY_PENDING")
+            })
+        }
     }
 
-    /// Read back what happened and record the result.
-    ///
-    /// `effect` is `ok` or `error` for the call that ran the effect, and
-    /// `recovered` for a later call that only looks. Only the call that saw
-    /// the effect succeed may report a violation: for anyone else an unmet
-    /// postcondition may just mean the effect has not landed.
     fn settle(
         &self,
         binding: &Binding,
-        key: &str,
-        request: &Value,
-        decision: &Value,
-        effect: &str,
+        row: &Row,
+        effect: EffectReport,
+        recovered: bool,
     ) -> Result<Outcome> {
-        let tool = binding.tool.as_str();
-        let unknown = |reason: &str, checks: Vec<String>| -> Result<Outcome> {
-            self.ledger.mark_unknown(tool, key)?;
+        let persist = |status: &str, outcome: Outcome| -> Result<Outcome> {
+            let bytes = self
+                .ledger
+                .finish(&row.intent, status, &wire(&outcome)?)?
+                .ok_or_else(|| {
+                    Error::new("LEDGER_STATE", "attempt was released during confirmation")
+                })?;
+            let persisted: Outcome = stored(&bytes)?;
             Ok(Outcome {
-                status: Status::Unknown,
-                key: key.to_owned(),
-                reason: reason.to_owned(),
-                checks,
-                unavailable: BTreeMap::new(),
-                receipt: None,
-                replayed: effect == "recovered",
+                replayed: recovered || persisted != outcome,
+                ..persisted
             })
         };
+        if effect == EffectReport::NoEffect {
+            return persist(
+                REJECTED,
+                Outcome::new(Status::Rejected, &row.key, "EFFECT_REJECTED"),
+            );
+        }
+        let unknown = |reason: &str, checks: Vec<String>| -> Result<Outcome> {
+            if let Some(result) = self.ledger.mark_unknown(&row.intent)? {
+                return Ok(Outcome {
+                    replayed: true,
+                    ..stored(&result)?
+                });
+            }
+            Ok(Outcome {
+                checks,
+                replayed: recovered,
+                ..Outcome::new(Status::Unknown, &row.key, reason)
+            })
+        };
+        let mut request = parse(&row.request)?;
+        if let Some(fields) = request.as_object_mut() {
+            fields
+                .entry("execution_key")
+                .or_insert_with(|| json!(row.key));
+        }
+        let decision = parse(&row.decision)?;
         let observed = match binding
             .confirm
-            .read(request)
+            .read(&request)
             .and_then(|observed| normalize(&observed))
         {
             Ok(observed) if encode(&observed)?.len() <= MAX_OBSERVED_BYTES => observed,
@@ -429,71 +737,120 @@ impl Gate {
         let mut input = request.clone();
         if let Some(fields) = input.as_object_mut() {
             fields.insert("observed".to_owned(), observed.clone());
+            if let Some(now) = decision.get("decided_at") {
+                fields.insert("now".to_owned(), now.clone());
+            }
         }
         let Ok(post) = binding.policy.checks("post", &input) else {
             return unknown("POSTCONDITION_ERROR", Vec::new());
         };
         let unmet = post.unmet();
-        let (status, name, verdict, reason) = match (unmet.is_empty(), effect) {
-            (true, _) => (Status::Verified, VERIFIED, "VERIFIED", "OUTCOME_VERIFIED"),
-            (false, "ok") => (
-                Status::Violated,
-                VIOLATED,
-                "VIOLATED",
-                "POSTCONDITION_UNMET",
-            ),
-            (false, _) => return unknown("EFFECT_UNCONFIRMED", unmet),
+        let (status, name, reason) = if unmet.is_empty() {
+            (Status::Verified, VERIFIED, "OUTCOME_VERIFIED")
+        } else if effect == EffectReport::Succeeded {
+            (Status::Violated, VIOLATED, "POSTCONDITION_UNMET")
+        } else {
+            return unknown("EFFECT_UNCONFIRMED", unmet);
         };
+        let execution_key = request
+            .get("execution_key")
+            .and_then(Value::as_str)
+            .unwrap_or(&row.key);
         let receipt = sign(
             &self.receipt_signer,
             "action",
             &json!({
-                "version": 1,
-                "tool": tool,
-                "key": key,
-                "decision": decision,
-                "effect": effect,
-                "observed": observed,
-                "post": {"required": post.required, "passed": post.passed},
-                "verdict": verdict,
+                "version": 1, "tool": row.tool, "key": row.key, "execution_key": execution_key,
+                "decision": decision, "effect": if recovered { "recovered" } else { effect.label() },
+                "observed": observed, "post": {"required": post.required, "passed": post.passed},
+                "verdict": status,
             }),
         )?;
-        let outcome = Outcome {
-            status,
-            key: key.to_owned(),
-            reason: reason.to_owned(),
-            checks: unmet,
-            unavailable: BTreeMap::new(),
-            receipt: Some(receipt),
-            replayed: false,
-        };
-        // Another call may have settled this key first. Its result stands.
-        let persisted: Outcome = stored(&self.ledger.finish(tool, key, name, &wire(&outcome)?)?)?;
-        Ok(Outcome {
-            replayed: persisted != outcome || effect == "recovered",
-            ..persisted
-        })
+        persist(
+            name,
+            Outcome {
+                checks: unmet,
+                receipt: Some(receipt),
+                ..Outcome::new(status, &row.key, reason)
+            },
+        )
     }
 
-    /// Approve the request currently held for `key`. The policy sees the
-    /// approver as `input.approval.by` on the next call with the same arguments.
-    pub fn approve(&self, tool: &str, key: &str, approver: &str) -> Result<bool> {
-        self.binding(tool)?;
-        if !identifier(approver) {
+    pub fn review(&self, challenge: &str) -> Result<Value> {
+        let review = self
+            .ledger
+            .review_by_challenge(challenge, self.clock.now()?)?
+            .ok_or_else(|| {
+                Error::new("APPROVAL_UNKNOWN", "no current review for this challenge")
+            })?;
+        Ok(json!({
+            "request": parse(&review.request)?, "challenge": review.challenge,
+            "expires_at": review.expires_at, "approved_by": review.approved_by,
+        }))
+    }
+
+    pub fn approve(&self, tool: &str, key: &str, approval: &Envelope) -> Result<bool> {
+        if self.shadow {
             return Err(Error::new(
-                "INVALID_REQUEST",
-                "expected an approver identifier",
+                "SHADOW_MODE",
+                "shadow mode cannot approve an effect",
             ));
         }
-        self.ledger.approve(tool, key, approver, self.clock.now()?)
+        self.binding(tool)?;
+        let options = self
+            .options
+            .get(tool)
+            .ok_or_else(|| Error::new("APPROVER_UNTRUSTED", "binding has no approver keys"))?;
+        let claim = verify(approval, "gate-approval", &options.approver_keys)?;
+        let claim: Approval = serde_json::from_value(claim)
+            .map_err(|error| Error::new("APPROVAL_BINDING", error.to_string()))?;
+        if claim.tool != tool
+            || claim.key != key
+            || !valid_token(&claim.challenge)
+            || !approval.signed_by(&claim.approver)
+            || !options.approver_keys.contains_key(&claim.approver)
+        {
+            return Err(Error::new(
+                "APPROVAL_BINDING",
+                "approval does not match the held request",
+            ));
+        }
+        self.ledger.approve(
+            tool,
+            key,
+            &claim.challenge,
+            &claim.approver,
+            self.clock.now()?,
+        )
     }
 
-    /// Free a key stuck in UNKNOWN once an operator has established that the
-    /// effect did not happen. Releasing a key whose effect did happen allows a
-    /// duplicate, so the gate never does this on its own.
+    /// Free an UNKNOWN reservation after the operator has ruled out an effect
+    /// and ensured that the executor is no longer running.
     pub fn release(&self, tool: &str, key: &str) -> Result<bool> {
+        if self.shadow {
+            return Err(Error::new(
+                "SHADOW_MODE",
+                "shadow mode cannot release an effect",
+            ));
+        }
         self.binding(tool)?;
         self.ledger.release(tool, key)
+    }
+
+    pub fn decision_log(&self, after: i64, limit: u32) -> Result<Value> {
+        if after < 0 || !(1..=50).contains(&limit) {
+            return Err(Error::new(
+                "INVALID_REQUEST",
+                "expected after >= 0 and limit from 1 to 50",
+            ));
+        }
+        let decisions = self
+            .ledger
+            .decision_log(after, limit)?
+            .into_iter()
+            .map(|(id, bytes)| Ok(json!({"id": id, "decision": parse(&bytes)?})))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(json!({"decisions": decisions}))
     }
 }
 
@@ -552,7 +909,11 @@ struct BindingFile {
     key: Vec<Path>,
     #[serde(default)]
     quota: QuotaFile,
-    effect: CommandFile,
+    #[serde(default)]
+    key_lifecycle: KeyLifecycle,
+    #[serde(default)]
+    approver_keys: TrustKeys,
+    effect: Option<CommandFile>,
     confirm: CommandFile,
 }
 
@@ -562,12 +923,12 @@ struct GateFile {
     database: PathBuf,
     receipt_signer: Signer,
     bindings: Vec<BindingFile>,
+    #[serde(default)]
+    shadow: bool,
 }
 
 impl Gate {
-    /// Build a gate from a JSON file whose bindings run local commands.
-    /// Relative paths are resolved against the file's directory.
-    pub fn from_file(path: &FilePath) -> Result<Self> {
+    fn load_file(path: &FilePath) -> Result<(PathBuf, GateFile)> {
         let failed = |error: std::io::Error| Error::new("CONFIGURATION", error.to_string());
         let path = path.canonicalize().map_err(failed)?;
         let directory = path
@@ -575,18 +936,59 @@ impl Gate {
             .ok_or_else(|| Error::new("CONFIGURATION", "configuration has no directory"))?;
         let file: GateFile = serde_json::from_value(parse(&fs::read(&path).map_err(failed)?)?)
             .map_err(|error| Error::new("CONFIGURATION", error.to_string()))?;
+        Ok((directory.to_path_buf(), file))
+    }
+
+    pub fn test_fixtures(path: &FilePath, request: &FixtureRequest) -> Result<FixtureReport> {
+        let (directory, file) = Self::load_file(path)?;
+        let mut bindings = file
+            .bindings
+            .iter()
+            .filter(|binding| binding.tool == request.tool);
+        let binding = bindings
+            .next()
+            .ok_or_else(|| Error::new("UNKNOWN_TOOL", "no binding for this tool"))?;
+        if bindings.next().is_some() {
+            return Err(invalid("two bindings name the same tool"));
+        }
+        let policy = binding.load_policy(&directory)?;
+        policy.validate_binding()?;
+        policy.test_fixtures(&request.tool, &request.cases)
+    }
+
+    /// Build a gate using paths relative to the trusted configuration.
+    pub fn from_file(path: &FilePath) -> Result<Self> {
+        let (directory, file) = Self::load_file(path)?;
         if file.database.as_os_str().is_empty() || file.database == FilePath::new(":memory:") {
             return Err(Error::new("CONFIGURATION", "expected an on-disk database"));
         }
         let mut bindings = Vec::new();
+        let mut options = BTreeMap::new();
         for binding in file.bindings {
-            let source = fs::read_to_string(directory.join(&binding.policy)).map_err(failed)?;
+            let policy = binding.load_policy(&directory)?;
             let mut facts: BTreeMap<String, Arc<dyn Source>> = BTreeMap::new();
             for (name, command) in binding.facts {
                 facts.insert(name, Arc::new(command.build()?));
             }
+            options.insert(
+                binding.tool.clone(),
+                BindingOptions {
+                    key_lifecycle: binding.key_lifecycle,
+                    approver_keys: binding.approver_keys,
+                    external_effect: binding.effect.is_none(),
+                },
+            );
+            let effect: Arc<dyn Effect> = match binding.effect {
+                Some(command) => Arc::new(command.build()?),
+                None => Arc::new(|_: &Value| {
+                    Err(Error::new(
+                        "NO_LOCAL_EFFECT",
+                        "effect belongs to the adapter",
+                    ))
+                }),
+            };
             bindings.push(Binding {
-                policy: Policy::compile(&binding.tool, &source)?,
+                policy,
                 tool: binding.tool,
                 facts,
                 key: binding.key,
@@ -595,15 +997,27 @@ impl Gate {
                     amount: binding.quota.amount,
                     window_seconds: binding.quota.window_seconds,
                 },
-                effect: Arc::new(binding.effect.build()?),
+                effect,
                 confirm: Arc::new(binding.confirm.build()?),
             });
         }
-        Self::new(GateConfig {
-            bindings,
-            ledger: Arc::new(Ledger::open(directory.join(file.database))?),
-            clock: Arc::new(SystemClock),
-            receipt_signer: file.receipt_signer,
-        })
+        Self::with_options(
+            GateConfig {
+                bindings,
+                ledger: Arc::new(Ledger::open(directory.join(file.database))?),
+                clock: Arc::new(SystemClock),
+                receipt_signer: file.receipt_signer,
+            },
+            options,
+            file.shadow,
+        )
+    }
+}
+
+impl BindingFile {
+    fn load_policy(&self, directory: &FilePath) -> Result<Policy> {
+        let source = fs::read_to_string(directory.join(&self.policy))
+            .map_err(|error| Error::new("CONFIGURATION", error.to_string()))?;
+        Policy::compile(&self.tool, &source)
     }
 }

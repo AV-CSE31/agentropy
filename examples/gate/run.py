@@ -18,7 +18,7 @@ from agentropy import Agentropy, AgentropyError
 HERE = Path(__file__).resolve().parent
 
 
-def configuration(directory: Path, signer: dict) -> dict:
+def configuration(directory: Path, signer: dict, approver: dict) -> dict:
     def system(operation: str) -> dict:
         command = [sys.executable, str(HERE / "mock_systems.py"), str(directory / "state.json")]
         return {"command": [*command, operation], "timeout_ms": 20000}
@@ -35,6 +35,7 @@ def configuration(directory: Path, signer: dict) -> dict:
                 "quota": {"amount": ["amount_minor"], "window_seconds": 86400},
                 "effect": system("pay"),
                 "confirm": system("settlement"),
+                "approver_keys": {approver["id"]: approver["public_key"]},
             },
             {
                 "tool": "deploy",
@@ -52,10 +53,12 @@ def configuration(directory: Path, signer: dict) -> dict:
 def demo(client: Agentropy) -> list[tuple[str, str, str]]:
     rows: list[tuple[str, str, str]] = []
     signer = client.generate_key("gate-receipts")
+    approver = client.generate_key("meera")
     with TemporaryDirectory(prefix="agentropy-gate-") as temporary:
         directory = Path(temporary)
         config = directory / "gate.json"
-        config.write_text(json.dumps(configuration(directory, signer)), encoding="utf-8")
+        configured = configuration(directory, signer, approver)
+        config.write_text(json.dumps(configured), encoding="utf-8")
 
         def expect(note: str, result: dict, status: str, checks: list[str] | None = None) -> dict:
             if result["status"] != status or (checks is not None and result["checks"] != checks):
@@ -71,21 +74,24 @@ def demo(client: Agentropy) -> list[tuple[str, str, str]]:
             args = {"env": "prod", "digest": digest}
             return client.gate_call(config=config, tool="deploy", principal="agent", args=args)
 
-        def approve(tool: str, key: str) -> None:
-            approved = client.gate_approve(config=config, tool=tool, key=key, approver="meera")
-            if not approved["approved"]:
+        def approve(tool: str, held: dict) -> None:
+            key = held["key"]
+            signed = client.gate_sign_approval(
+                signer=approver, tool=tool, key=key, challenge=held["challenge"]
+            )
+            if not client.gate_approve(config=config, tool=tool, key=key, approval=signed):
                 raise RuntimeError(f"nothing was waiting for approval under {key}")
 
         def freeze(active: bool) -> None:
             request = {"args": {"active": active}, "key": ""}
-            command = configuration(directory, signer)["bindings"][1]["facts"]["freeze"]["command"]
+            command = configured["bindings"][1]["facts"]["freeze"]["command"]
             subprocess.run([*command[:-1], "set-freeze"], input=json.dumps(request),
                            text=True, check=True, capture_output=True)
 
         rows.append(("accounts payable", "", ""))
         expect("inflated amount", pay("agent", "INV-0142", 741250), "DENIED", ["amount-matches-invoice"])
         held = expect("correct amount, over 5,000.00", pay("agent", "INV-0142", 731250), "HELD")
-        approve("pay_invoice", held["key"])
+        approve("pay_invoice", held)
         paid = expect("same call after a human approved", pay("agent", "INV-0142", 731250), "VERIFIED")
         again = expect("same invoice again", pay("agent", "INV-0142", 731250), "VERIFIED")
         if not again["replayed"] or again["receipt"] != paid["receipt"]:
@@ -93,7 +99,7 @@ def demo(client: Agentropy) -> list[tuple[str, str, str]]:
         expect("a different valid invoice", pay("agent", "INV-0999", 500), "VERIFIED")
         expect("requester is the invoice approver", pay("ravi", "INV-0600", 700000), "DENIED",
                ["requester-is-not-approver"])
-        approve("pay_invoice", expect("second large invoice", pay("agent", "INV-0500", 600000), "HELD")["key"])
+        approve("pay_invoice", expect("second large invoice", pay("agent", "INV-0500", 600000), "HELD"))
         expect("second large invoice, approved", pay("agent", "INV-0500", 600000), "VERIFIED")
         expect("third large invoice passes the daily budget", pay("agent", "INV-0600", 700000), "DENIED",
                ["within-daily-budget"])
