@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use agentropy::gate::{Gate, verify_action_receipt};
 use agentropy::protocol::VerificationRequest;
 use agentropy::{
     Envelope, Error, Kernel, KernelConfig, MockRail, Result, Signer, SqliteStore, SystemClock,
@@ -17,7 +18,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
 const MAX_INPUT_READ: u64 = 1_048_577;
-const HELP: &str = "Agentropy correctness contracts\n\nUsage: agentropy <keygen|evidence|authorize|execute|revoke|verify> [--config PATH]\n\nCommands accept one JSON object on stdin and print one JSON object.\nAuthorize, execute and revoke require a trusted executor config file.\n";
+const HELP: &str = "Agentropy correctness contracts\n\nUsage: agentropy <command> [--config PATH]\n\nPermit protocol: keygen, evidence, authorize, execute, revoke, verify\nAction gate:     gate, gate-approve, gate-release, gate-verify\n\nCommands accept one JSON object on stdin and print one JSON object.\nAuthorize, execute, revoke, gate, gate-approve and gate-release require a\ntrusted config file.\n";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -55,6 +56,38 @@ struct ExecutionRequest {
 #[serde(deny_unknown_fields)]
 struct RevocationRequest {
     permit: Envelope,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GateRequest {
+    tool: String,
+    principal: String,
+    args: Value,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GateApproval {
+    tool: String,
+    key: String,
+    approver: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GateRelease {
+    tool: String,
+    key: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GateVerification {
+    receipt: Envelope,
+    receipt_keys: TrustKeys,
+    tool: String,
+    args: Value,
 }
 
 #[derive(Deserialize)]
@@ -164,6 +197,38 @@ fn command(name: &str, args: &[OsString], input: Value) -> Result<Value> {
             let request: RevocationRequest = deserialize(input, "INVALID_REQUEST")?;
             let revoked = kernel(configured_path(args)?)?.revoke(&request.permit)?;
             Ok(json!({"revoked": revoked}))
+        }
+        "gate" => {
+            let request: GateRequest = deserialize(input, "INVALID_REQUEST")?;
+            output(&Gate::from_file(configured_path(args)?)?.call(
+                &request.tool,
+                &request.principal,
+                &request.args,
+            )?)
+        }
+        "gate-approve" => {
+            let request: GateApproval = deserialize(input, "INVALID_REQUEST")?;
+            let approved = Gate::from_file(configured_path(args)?)?.approve(
+                &request.tool,
+                &request.key,
+                &request.approver,
+            )?;
+            Ok(json!({"approved": approved}))
+        }
+        "gate-release" => {
+            let request: GateRelease = deserialize(input, "INVALID_REQUEST")?;
+            let released =
+                Gate::from_file(configured_path(args)?)?.release(&request.tool, &request.key)?;
+            Ok(json!({"released": released}))
+        }
+        "gate-verify" if args.is_empty() => {
+            let request: GateVerification = deserialize(input, "INVALID_REQUEST")?;
+            verify_action_receipt(
+                &request.receipt,
+                &request.receipt_keys,
+                &request.tool,
+                &request.args,
+            )
         }
         "verify" if args.is_empty() => {
             let request: VerificationRequest = deserialize(input, "INVALID_REQUEST")?;

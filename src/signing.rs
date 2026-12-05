@@ -87,7 +87,7 @@ pub struct EnvelopeSignature {
     pub sig: String,
 }
 
-/// Sign the canonical bytes of an evidence, permit or receipt payload.
+/// Sign the canonical bytes of an evidence, permit, receipt or gate action payload.
 pub fn sign(signer: &Signer, kind: &str, payload: &Value) -> Result<Envelope> {
     let payload_type = expected_type(kind)?;
     let payload = canonical::encode(payload)?;
@@ -174,6 +174,7 @@ fn expected_type(kind: &str) -> Result<&'static str> {
         "evidence" => Ok("application/vnd.agentropy.evidence.v1+json"),
         "permit" => Ok("application/vnd.agentropy.permit.v1+json"),
         "receipt" => Ok("application/vnd.agentropy.receipt.v1+json"),
+        "action" => Ok("application/vnd.agentropy.action.v1+json"),
         _ => Err(Error::new("ENVELOPE_TYPE", "unsupported DSSE payload kind")),
     }
 }
